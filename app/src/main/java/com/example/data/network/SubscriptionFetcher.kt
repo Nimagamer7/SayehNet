@@ -27,13 +27,13 @@ class SubscriptionFetcher {
     suspend fun fetch(url: String): Result<SubscriptionFetchResult> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = url.trim()
-            require(cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)) {
-                "آدرس اشتراک باید با https:// یا http:// شروع شود"
+            require(cleanUrl.startsWith("https://", ignoreCase = true)) {
+                "برای امنیت بیشتر، آدرس اشتراک باید با https:// شروع شود"
             }
 
             val request = Request.Builder()
                 .url(cleanUrl)
-                .header("User-Agent", "SayehNet/1.0 v2rayNG/1.8.5")
+                .header("User-Agent", "SayehNet/1.0")
                 .build()
 
             client.newCall(request).execute().use { response ->

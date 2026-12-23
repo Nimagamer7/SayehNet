@@ -32,36 +32,49 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Create debug keystore if missing
+      - name: Prepare signing and build APK
+        id: build_apk
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -noprompt \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          chmod +x ./gradlew
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Building signed Release APK..."
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            export KEYSTORE_PATH="${GITHUB_WORKSPACE}/my-upload-key.jks"
+            ./gradlew assembleRelease --no-daemon --stacktrace
+            echo "apk_path=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=SayehNet-release.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release keystore secrets found; building Debug APK..."
+            if [ ! -f debug.keystore ]; then
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=SayehNet,O=SayehNet,C=US"
+            fi
+            ./gradlew assembleDebug --no-daemon --stacktrace
+            echo "apk_path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=app-debug.apk" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Debug APK
+      - name: Copy final APK for release
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace
-          else
-            echo "ERROR: gradlew not found in repository"
-            ls -la
-            exit 1
-          fi
+          mkdir -p dist
+          cp "${{ steps.build_apk.outputs.apk_path }}" "dist/${{ steps.build_apk.outputs.apk_name }}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SayehNet-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: dist/${{ steps.build_apk.outputs.apk_name }}
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
@@ -69,8 +82,8 @@ jobs:
         with:
           tag_name: latest
           name: SayehNet APK (Latest)
-          body: فایل نصب اندروید برنامه سایه‌نت — مستقیم `app-debug.apk` را دانلود و نصب کنید.
-          files: app/build/outputs/apk/debug/app-debug.apk
+          body: فایل نصب اندروید برنامه سایه‌نت (با تنظیمات امنیتی HTTPS و عدم پشتیبان‌گیری ناامن).
+          files: dist/${{ steps.build_apk.outputs.apk_name }}
           make_latest: "true"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
