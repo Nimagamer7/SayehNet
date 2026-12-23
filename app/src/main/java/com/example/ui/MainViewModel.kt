@@ -1,0 +1,432 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.SayehApp
+import com.example.data.db.ProxyConfigEntity
+import com.example.data.db.SubscriptionEntity
+import com.example.data.model.AppSettings
+import com.example.data.model.ConfigFilter
+import com.example.data.model.RoutingMode
+import com.example.data.model.SortOption
+import com.example.data.model.VpnState
+import com.example.data.network.LatencyTester
+import com.example.data.parser.ConfigParser
+import com.example.data.parser.V2RayJsonBuilder
+import com.example.util.FormatUtils
+import com.example.vpn.SayehVpnService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+data class MainUiState(
+    val configs: List<ProxyConfigEntity> = emptyList(),
+    val filteredConfigs: List<ProxyConfigEntity> = emptyList(),
+    val selectedConfig: ProxyConfigEntity? = null,
+    val subscriptions: List<SubscriptionEntity> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+    val vpnState: VpnState = VpnState.Disconnected,
+    val searchQuery: String = "",
+    val activeFilter: ConfigFilter = ConfigFilter.ALL,
+    val sortOption: SortOption = SortOption.PING,
+    val testingNodeIds: Set<Long> = emptySet(),
+    val isBatchTesting: Boolean = false,
+    val refreshingSubIds: Set<Long> = emptySet(),
+    val isRefreshingAllSubs: Boolean = false
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as SayehApp
+    private val repo = app.repository
+    private val settingsRepo = app.settingsRepository
+    private val fetcher = app.subscriptionFetcher
+
+    private val _searchQuery = MutableStateFlow("")
+    private val _activeFilter = MutableStateFlow(ConfigFilter.ALL)
+    private val _sortOption = MutableStateFlow(SortOption.PING)
+    private val _testingNodeIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _isBatchTesting = MutableStateFlow(false)
+    private val _refreshingSubIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _isRefreshingAllSubs = MutableStateFlow(false)
+
+    private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
+
+    val uiState: StateFlow<MainUiState> = combine(
+        repo.configs,
+        repo.selectedConfig,
+        repo.subscriptions,
+        settingsRepo.settings,
+        SayehVpnService.state,
+        combine(
+            _searchQuery,
+            _activeFilter,
+            _sortOption,
+            _testingNodeIds,
+            _isBatchTesting
+        ) { q, filter, sort, testingIds, batch ->
+            FilterTuple(q, filter, sort, testingIds, batch)
+        },
+        combine(_refreshingSubIds, _isRefreshingAllSubs) { rIds, rAll -> rIds to rAll }
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val allConfigs = values[0] as List<ProxyConfigEntity>
+        val selected = (values[1] as ProxyConfigEntity?) ?: allConfigs.firstOrNull()
+        @Suppress("UNCHECKED_CAST")
+        val subs = values[2] as List<SubscriptionEntity>
+        val settings = values[3] as AppSettings
+        val vpnState = values[4] as VpnState
+        val filterTuple = values[5] as FilterTuple
+        @Suppress("UNCHECKED_CAST")
+        val subStatus = values[6] as Pair<Set<Long>, Boolean>
+
+        val filtered = applyFilterAndSort(
+            configs = allConfigs,
+            query = filterTuple.query,
+            filter = filterTuple.filter,
+            sort = filterTuple.sort
+        )
+
+        MainUiState(
+            configs = allConfigs,
+            filteredConfigs = filtered,
+            selectedConfig = selected,
+            subscriptions = subs,
+            settings = settings,
+            vpnState = vpnState,
+            searchQuery = filterTuple.query,
+            activeFilter = filterTuple.filter,
+            sortOption = filterTuple.sort,
+            testingNodeIds = filterTuple.testingIds,
+            isBatchTesting = filterTuple.batch,
+            refreshingSubIds = subStatus.first,
+            isRefreshingAllSubs = subStatus.second
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = MainUiState(settings = settingsRepo.settings.value)
+    )
+
+    private data class FilterTuple(
+        val query: String,
+        val filter: ConfigFilter,
+        val sort: SortOption,
+        val testingIds: Set<Long>,
+        val batch: Boolean
+    )
+
+    private fun applyFilterAndSort(
+        configs: List<ProxyConfigEntity>,
+        query: String,
+        filter: ConfigFilter,
+        sort: SortOption
+    ): List<ProxyConfigEntity> {
+        val q = query.trim().lowercase()
+        val filtered = configs.filter { cfg ->
+            val matchesFilter = when (filter) {
+                ConfigFilter.ALL -> true
+                ConfigFilter.VLESS -> cfg.protocol.equals("VLESS", true)
+                ConfigFilter.VMESS -> cfg.protocol.equals("VMESS", true)
+                ConfigFilter.TROJAN -> cfg.protocol.equals("TROJAN", true)
+                ConfigFilter.SHADOWSOCKS -> cfg.protocol.equals("SHADOWSOCKS", true)
+                ConfigFilter.FAVORITES -> cfg.isFavorite
+            }
+            val matchesQuery = q.isEmpty() ||
+                cfg.remark.lowercase().contains(q) ||
+                cfg.address.lowercase().contains(q) ||
+                cfg.protocol.lowercase().contains(q) ||
+                cfg.network.lowercase().contains(q) ||
+                cfg.security.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+        return when (sort) {
+            SortOption.PING -> filtered.sortedWith(
+                compareBy<ProxyConfigEntity> {
+                    when {
+                        it.latencyMs != null && it.latencyMs >= 0 -> 0
+                        it.latencyMs == null -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.latencyMs ?: Int.MAX_VALUE }
+                    .thenBy { it.remark.lowercase() }
+            )
+            SortOption.NAME -> filtered.sortedBy { it.remark.lowercase() }
+            SortOption.PROTOCOL -> filtered.sortedWith(compareBy({ it.protocol }, { it.remark.lowercase() }))
+            SortOption.RECENT -> filtered.sortedByDescending { it.createdAt }
+        }
+    }
+
+    fun setSearchQuery(q: String) { _searchQuery.value = q }
+    fun setFilter(filter: ConfigFilter) { _activeFilter.value = filter }
+    fun setSort(sort: SortOption) { _sortOption.value = sort }
+
+    fun importRawText(rawText: String) {
+        viewModelScope.launch {
+            val parsed = ConfigParser.parseBulk(rawText)
+            if (parsed.isEmpty()) {
+                _snackbarEvents.emit("هیچ کانفیگ معتبری شناسایی نشد (vless/vmess/trojan/ss/JSON)")
+                return@launch
+            }
+            val existingCount = repo.getAllConfigsOnce().size
+            val ids = repo.insertConfigs(parsed)
+            if (existingCount == 0 && ids.isNotEmpty()) {
+                repo.selectConfig(ids.first())
+            }
+            _snackbarEvents.emit("${parsed.size} کانفیگ با موفقیت افزوده شد")
+        }
+    }
+
+    fun importFromClipboard(context: Context) {
+        val text = FormatUtils.readFromClipboard(context)
+        if (text.isBlank()) {
+            _snackbarEvents.tryEmit("کلیپ‌بورد خالی است")
+            return
+        }
+        importRawText(text)
+    }
+
+    fun saveManualConfig(config: ProxyConfigEntity) {
+        viewModelScope.launch {
+            val uri = ConfigParser.exportToUri(config)
+            val entity = config.copy(rawUri = uri)
+            if (entity.id == 0L) {
+                val existingCount = repo.getAllConfigsOnce().size
+                val newId = repo.insertConfig(entity)
+                if (existingCount == 0) repo.selectConfig(newId)
+                _snackbarEvents.emit("کانفیگ جدید ذخیره شد")
+            } else {
+                repo.updateConfig(entity)
+                _snackbarEvents.emit("کانفیگ ویرایش شد")
+            }
+        }
+    }
+
+    fun selectConfig(id: Long) {
+        viewModelScope.launch {
+            repo.selectConfig(id)
+        }
+    }
+
+    fun toggleFavorite(config: ProxyConfigEntity) {
+        viewModelScope.launch {
+            repo.setFavorite(config.id, !config.isFavorite)
+        }
+    }
+
+    fun deleteConfig(config: ProxyConfigEntity) {
+        viewModelScope.launch {
+            repo.deleteConfig(config.id)
+            _snackbarEvents.emit("سرور «${config.remark}» حذف شد")
+        }
+    }
+
+    fun pruneFailedNodes() {
+        viewModelScope.launch {
+            repo.deleteFailed()
+            _snackbarEvents.emit("سرورهای دارای تایم‌اوت حذف شدند")
+        }
+    }
+
+    fun clearAllConfigs() {
+        viewModelScope.launch {
+            repo.deleteAllConfigs()
+            _snackbarEvents.emit("همه کانفیگ‌ها پاک‌سازی شدند")
+        }
+    }
+
+    fun pingSingle(config: ProxyConfigEntity) {
+        if (_testingNodeIds.value.contains(config.id)) return
+        viewModelScope.launch {
+            _testingNodeIds.value = _testingNodeIds.value + config.id
+            val timeout = settingsRepo.settings.value.pingTimeoutMs
+            val ms = LatencyTester.tcpPing(config.address, config.port, timeout)
+            repo.updateLatency(config.id, ms)
+            _testingNodeIds.value = _testingNodeIds.value - config.id
+            val msg = if (ms >= 0) "پینگ ${config.remark}: ${ms} ms" else "${config.remark}: تایم‌اوت"
+            _snackbarEvents.emit(msg)
+        }
+    }
+
+    fun pingAll() {
+        if (_isBatchTesting.value) return
+        viewModelScope.launch {
+            val all = repo.getAllConfigsOnce()
+            if (all.isEmpty()) {
+                _snackbarEvents.emit("سروری برای تست وجود ندارد")
+                return@launch
+            }
+            _isBatchTesting.value = true
+            _testingNodeIds.value = all.map { it.id }.toSet()
+            val timeout = settingsRepo.settings.value.pingTimeoutMs
+            val semaphore = Semaphore(8)
+            var reachable = 0
+
+            all.map { cfg ->
+                async {
+                    semaphore.withPermit {
+                        val ms = LatencyTester.tcpPing(cfg.address, cfg.port, timeout)
+                        repo.updateLatency(cfg.id, ms)
+                        if (ms >= 0) reachable++
+                        _testingNodeIds.value = _testingNodeIds.value - cfg.id
+                    }
+                }
+            }.awaitAll()
+
+            _isBatchTesting.value = false
+            _testingNodeIds.value = emptySet()
+            if (settingsRepo.settings.value.autoSortByPing) {
+                _sortOption.value = SortOption.PING
+            }
+            _snackbarEvents.emit("تست پینگ تمام شد: $reachable از ${all.size} سرور در دسترس")
+        }
+    }
+
+    fun addSubscription(name: String, url: String) {
+        viewModelScope.launch {
+            val cleanUrl = url.trim()
+            if (cleanUrl.isBlank()) {
+                _snackbarEvents.emit("آدرس اشتراک را وارد کنید")
+                return@launch
+            }
+            val displayName = name.trim().ifBlank { "اشتراک جدید" }
+            val tempSub = SubscriptionEntity(name = displayName, url = cleanUrl)
+            val subId = repo.insertSubscription(tempSub)
+            refreshSubscriptionById(subId, initialTitleProvided = name.trim().isNotBlank())
+        }
+    }
+
+    fun refreshSubscription(sub: SubscriptionEntity) {
+        viewModelScope.launch {
+            refreshSubscriptionById(sub.id, initialTitleProvided = true)
+        }
+    }
+
+    private suspend fun refreshSubscriptionById(subId: Long, initialTitleProvided: Boolean) {
+        if (_refreshingSubIds.value.contains(subId)) return
+        val sub = repo.getSubscriptionById(subId) ?: return
+        _refreshingSubIds.value = _refreshingSubIds.value + subId
+
+        val result = fetcher.fetch(sub.url)
+        result.fold(
+            onSuccess = { fetched ->
+                repo.replaceSubscriptionNodes(subId, fetched.configs)
+                val finalName = if (!initialTitleProvided && !fetched.profileTitle.isNullOrBlank()) {
+                    fetched.profileTitle
+                } else sub.name
+                repo.updateSubscription(
+                    sub.copy(
+                        name = finalName,
+                        uploadBytes = fetched.uploadBytes,
+                        downloadBytes = fetched.downloadBytes,
+                        totalBytes = fetched.totalBytes,
+                        expireTimestamp = fetched.expireTimestamp,
+                        nodeCount = fetched.configs.size,
+                        lastUpdatedAt = System.currentTimeMillis(),
+                        lastError = null
+                    )
+                )
+                val existingSelected = repo.getAllConfigsOnce().any { it.isSelected }
+                if (!existingSelected) {
+                    repo.getAllConfigsOnce().firstOrNull()?.let { repo.selectConfig(it.id) }
+                }
+                _snackbarEvents.emit("اشتراک «$finalName» بروزرسانی شد (${fetched.configs.size} سرور)")
+            },
+            onFailure = { error ->
+                repo.updateSubscription(
+                    sub.copy(
+                        lastError = error.localizedMessage ?: "خطا در دریافت اشتراک",
+                        lastUpdatedAt = System.currentTimeMillis()
+                    )
+                )
+                _snackbarEvents.emit("خطا در دریافت اشتراک: ${error.localizedMessage ?: "نامشخص"}")
+            }
+        )
+
+        _refreshingSubIds.value = _refreshingSubIds.value - subId
+    }
+
+    fun refreshAllSubscriptions() {
+        if (_isRefreshingAllSubs.value) return
+        viewModelScope.launch {
+            val all = repo.getAllSubscriptionsOnce()
+            if (all.isEmpty()) {
+                _snackbarEvents.emit("لیست اشتراکی وجود ندارد")
+                return@launch
+            }
+            _isRefreshingAllSubs.value = true
+            all.forEach { sub ->
+                refreshSubscriptionById(sub.id, initialTitleProvided = true)
+            }
+            _isRefreshingAllSubs.value = false
+        }
+    }
+
+    fun deleteSubscription(sub: SubscriptionEntity) {
+        viewModelScope.launch {
+            repo.deleteSubscription(sub.id, deleteNodes = true)
+            _snackbarEvents.emit("اشتراک «${sub.name}» و سرورهای آن حذف شد")
+        }
+    }
+
+    fun startVpn(context: Context, config: ProxyConfigEntity) {
+        val settings = settingsRepo.settings.value
+        SayehVpnService.start(
+            context = context,
+            nodeId = config.id,
+            nodeName = config.remark,
+            host = "${config.address}:${config.port}",
+            protocol = config.protocol,
+            dns = settings.dnsServer,
+            mtu = settings.mtu,
+            routingKey = settings.routingMode.key
+        )
+    }
+
+    fun stopVpn(context: Context) {
+        SayehVpnService.stop(context)
+    }
+
+    fun buildJsonFor(config: ProxyConfigEntity): String {
+        return V2RayJsonBuilder.buildConfigJson(config, settingsRepo.settings.value)
+    }
+
+    fun exportAllBase64(context: Context) {
+        viewModelScope.launch {
+            val all = repo.getAllConfigsOnce()
+            if (all.isEmpty()) {
+                _snackbarEvents.emit("کانفیگی برای خروجی گرفتن وجود ندارد")
+                return@launch
+            }
+            val bundle = ConfigParser.exportAllAsBase64(all)
+            FormatUtils.copyToClipboard(context, "SayehNet Configs", bundle)
+            _snackbarEvents.emit("مجموعه ${all.size} کانفیگ (Base64) کپی شد")
+        }
+    }
+
+    fun showToastMessage(msg: String) {
+        _snackbarEvents.tryEmit(msg)
+    }
+
+    // Settings updates
+    fun setDarkMode(enabled: Boolean) = settingsRepo.update { it.copy(darkMode = enabled) }
+    fun setRoutingMode(mode: RoutingMode) = settingsRepo.update { it.copy(routingMode = mode) }
+    fun setDnsServer(dns: String) = settingsRepo.update { it.copy(dnsServer = dns.trim().ifBlank { "1.1.1.1" }) }
+    fun setMtu(mtu: Int) = settingsRepo.update { it.copy(mtu = mtu.coerceIn(1280, 1500)) }
+    fun setMuxEnabled(enabled: Boolean) = settingsRepo.update { it.copy(muxEnabled = enabled) }
+    fun setPingTimeoutMs(ms: Int) = settingsRepo.update { it.copy(pingTimeoutMs = ms) }
+    fun setAutoSortByPing(enabled: Boolean) = settingsRepo.update { it.copy(autoSortByPing = enabled) }
+}

@@ -1,0 +1,130 @@
+<resources>
+    <string name="app_name">سایه‌نت</string>
+    <string name="app_tagline">مدیریت هوشمند کانفیگ‌های V2Ray</string>
+
+    <!-- Navigation -->
+    <string name="nav_connection">اتصال</string>
+    <string name="nav_configs">سرورها</string>
+    <string name="nav_subscriptions">اشتراک‌ها</string>
+    <string name="nav_settings">تنظیمات</string>
+
+    <!-- Connection Screen -->
+    <string name="status_disconnected">قطع است</string>
+    <string name="status_connecting">در حال برقراری…</string>
+    <string name="status_connected">متصل</string>
+    <string name="status_disconnecting">در حال قطع…</string>
+    <string name="status_error">خطای اتصال</string>
+    <string name="tap_to_connect">برای شروع لمس کنید</string>
+    <string name="tap_to_disconnect">برای قطع لمس کنید</string>
+    <string name="download_label">دریافت</string>
+    <string name="upload_label">ارسال</string>
+    <string name="duration_label">مدت</string>
+    <string name="ping_test">تست پینگ</string>
+    <string name="paste_config">افزودن از کلیپ‌بورد</string>
+    <string name="import_file">ورود از فایل</string>
+    <string name="active_server">سرور انتخاب‌شده</string>
+    <string name="no_server_selected">هنوز سروری انتخاب نشده است</string>
+    <string name="no_server_hint">یک لینک VLESS، VMess، Trojan یا Shadowsocks اضافه کنید یا از لیست اشتراک دریافت کنید.</string>
+    <string name="open_in_v2ray">اجرا در v2rayNG</string>
+    <string name="view_json">مشاهده JSON</string>
+    <string name="quick_servers">سرورهای سریع و محبوب</string>
+    <string name="see_all">مشاهده همه</string>
+    <string name="switch_server">تغییر</string>
+    <string name="tun_badge">تونل TUN فعال</string>
+    <string name="engine_notice_title">حالت تونل و هسته Xray</string>
+    <string name="engine_notice_body">سرویس VPN محلی اندروید (TUN) با نظارت لحظه‌ای ترافیک و DNS روی دستگاه فعال می‌شود. برای رمزنگاری کامل پروتکل‌های VLESS/VMess/Reality می‌توانید با یک لمس کانفیگ یا خروجی Xray JSON را در v2rayNG / Hiddify اجرا کنید.</string>
+
+    <!-- Configs Screen -->
+    <string name="search_configs_hint">جستجو در نام، آدرس یا پروتکل…</string>
+    <string name="filter_all">همه</string>
+    <string name="filter_favorites">محبوب</string>
+    <string name="ping_all">تست پینگ همه</string>
+    <string name="prune_failed">حذف ناموفق‌ها</string>
+    <string name="sort_label">مرتب‌سازی</string>
+    <string name="sort_ping">کمترین پینگ</string>
+    <string name="sort_name">نام</string>
+    <string name="sort_protocol">پروتکل</string>
+    <string name="sort_recent">جدیدترین</string>
+    <string name="empty_configs_title">هنوز کانفیگی ندارید</string>
+    <string name="empty_configs_desc">لینک‌های vless://، vmess://، trojan://، ss:// یا فایل‌های کانفیگ V2Ray را اینجا وارد کنید تا اعتبارسنجی و تست پینگ شوند.</string>
+    <string name="add_manual">افزودن دستی</string>
+    <string name="copy_uri">کپی لینک</string>
+    <string name="share_config">اشتراک‌گذاری</string>
+    <string name="edit_config">ویرایش</string>
+    <string name="delete_config">حذف</string>
+    <string name="favorite_cd">نشان‌گذاری سرور محبوب</string>
+    <string name="ping_timeout">تایم‌اوت</string>
+    <string name="ping_untested">تست نشده</string>
+    <string name="testing_progress">در حال تست پینگ سرورها…</string>
+
+    <!-- Import / Editor -->
+    <string name="import_dialog_title">ورود کانفیگ V2Ray</string>
+    <string name="import_dialog_hint">یک یا چند لینک (vmess://, vless://, trojan://, ss://) یا متن JSON را وارد کنید</string>
+    <string name="import_action">تحلیل و ذخیره</string>
+    <string name="cancel">انصراف</string>
+    <string name="save">ذخیره</string>
+    <string name="edit_config_title">ویرایش کانفیگ</string>
+    <string name="add_config_title">ساخت کانفیگ دستی</string>
+    <string name="field_remark">نام سرور (Remark)</string>
+    <string name="field_protocol">پروتکل</string>
+    <string name="field_address">آدرس سرور (Host / IP)</string>
+    <string name="field_port">پورت</string>
+    <string name="field_uuid">شناسه UUID / رمز عبور</string>
+    <string name="field_network">شبکه انتقال (Transport)</string>
+    <string name="field_security">امنیت (Security)</string>
+    <string name="field_sni">SNI</string>
+    <string name="field_host">Host Header</string>
+    <string name="field_path">مسیر (Path / ServiceName)</string>
+    <string name="field_flow">Flow (اختیاری)</string>
+    <string name="field_pbk">Public Key (Reality)</string>
+    <string name="field_sid">Short ID (Reality)</string>
+    <string name="field_fp">Fingerprint</string>
+    <string name="field_method">روش رمزنگاری (SS)</string>
+    <string name="json_preview_title">پیکربندی Xray / V2Ray JSON</string>
+    <string name="copy_json">کپی JSON</string>
+
+    <!-- Subscriptions Screen -->
+    <string name="add_subscription">افزودن اشتراک</string>
+    <string name="refresh_all">بروزرسانی همه</string>
+    <string name="empty_subs_title">لیست اشتراکی ثبت نشده</string>
+    <string name="empty_subs_desc">لینک اشتراک V2Ray یا پنل‌های Marzban و 3x-ui را اضافه کنید تا نودها به‌صورت خودکار دریافت و دسته‌بندی شوند.</string>
+    <string name="sub_name_label">نام اشتراک</string>
+    <string name="sub_url_label">آدرس لینک اشتراک (HTTPS)</string>
+    <string name="sub_nodes_count">%1$d سرور</string>
+    <string name="sub_refresh">بروزرسانی</string>
+    <string name="sub_delete">حذف اشتراک</string>
+    <string name="sub_copy_url">کپی لینک</string>
+    <string name="sub_used_of">مصرف: %1$s از %2$s</string>
+    <string name="sub_expires">انقضا: %1$s</string>
+    <string name="sub_unlimited">نامحدود</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_appearance">ظاهر برنامه</string>
+    <string name="dark_mode">تم تاریک (Obsidian)</string>
+    <string name="dark_mode_desc">کنتراست بالا و مصرف باتری کمتر در صفحات OLED</string>
+    <string name="settings_routing">مسیریابی و شبکه</string>
+    <string name="routing_mode">حالت مسیریابی</string>
+    <string name="routing_global">همه ترافیک (Global)</string>
+    <string name="routing_bypass_lan">بایپس شبکه محلی (LAN)</string>
+    <string name="routing_bypass_iran">بایپس ایران و LAN</string>
+    <string name="dns_server">سرور DNS</string>
+    <string name="mtu_label">اندازه MTU تونل</string>
+    <string name="mux_label">فعال‌سازی Mux در خروجی JSON</string>
+    <string name="mux_desc">تجمیع اتصالات برای کاهش تاخیر در درخواست‌های موازی</string>
+    <string name="settings_testing">تنظیمات تست پینگ</string>
+    <string name="ping_timeout_label">حداکثر زمان انتظار (Timeout)</string>
+    <string name="auto_sort_label">مرتب‌سازی خودکار پس از تست پینگ</string>
+    <string name="settings_tools">ابزارها و پشتیبان‌گیری</string>
+    <string name="export_all_title">خروجی همه کانفیگ‌ها (Base64)</string>
+    <string name="export_all_desc">کپی مجموعه کامل لینک‌های ذخیره‌شده به کلیپ‌بورد</string>
+    <string name="clear_all_title">پاک‌سازی همه سرورها</string>
+    <string name="clear_all_desc">حذف تمام کانفیگ‌های ذخیره‌شده روی دستگاه</string>
+    <string name="confirm_clear_title">پاک‌سازی کامل؟</string>
+    <string name="confirm_clear_desc">همه سرورهای ذخیره‌شده از حافظه دستگاه حذف می‌شوند. این عملیات قابل بازگشت نیست.</string>
+    <string name="confirm_delete">حذف شود</string>
+
+    <!-- Notifications -->
+    <string name="vpn_channel_name">وضعیت اتصال سایه‌نت</string>
+    <string name="vpn_notif_title">سایه‌نت فعال است</string>
+    <string name="vpn_notif_disconnect">قطع اتصال</string>
+</resources>

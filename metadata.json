@@ -1,0 +1,6 @@
+{
+  "name": "سایه‌نت",
+  "description": "مدیریت، تست پینگ، اشتراک و اجرای کانفیگ‌های V2Ray",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
