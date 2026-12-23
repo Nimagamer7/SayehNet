@@ -113,52 +113,40 @@ object V2RayJsonBuilder {
         when (proto) {
             ProxyProtocol.VLESS -> {
                 outbound.put("protocol", "vless")
-                outbound.put("settings", JSONObject().put("vnext", JSONArray().put(
-                    JSONObject().apply {
-                        put("address", config.address.trim())
-                        put("port", config.port)
-                        put("users", JSONArray().put(JSONObject().apply {
-                            put("id", config.uuidOrPassword.trim())
-                            put("encryption", config.cipherMethod.ifBlank { "none" })
-                            if (config.flow.isNotBlank()) put("flow", config.flow.trim())
-                        }))
-                    }
-                )))
+                outbound.put("settings", JSONObject().apply {
+                    put("address", config.address.trim())
+                    put("port", config.port)
+                    put("id", config.uuidOrPassword.trim())
+                    put("encryption", config.cipherMethod.ifBlank { "none" })
+                    if (config.flow.isNotBlank()) put("flow", config.flow.trim())
+                })
             }
             ProxyProtocol.VMESS -> {
                 outbound.put("protocol", "vmess")
-                outbound.put("settings", JSONObject().put("vnext", JSONArray().put(
-                    JSONObject().apply {
-                        put("address", config.address.trim())
-                        put("port", config.port)
-                        put("users", JSONArray().put(JSONObject().apply {
-                            put("id", config.uuidOrPassword.trim())
-                            put("alterId", config.alterId)
-                            put("security", config.cipherMethod.ifBlank { "auto" })
-                        }))
-                    }
-                )))
+                outbound.put("settings", JSONObject().apply {
+                    put("address", config.address.trim())
+                    put("port", config.port)
+                    put("id", config.uuidOrPassword.trim())
+                    put("alterId", config.alterId)
+                    put("security", config.cipherMethod.ifBlank { "auto" })
+                })
             }
             ProxyProtocol.TROJAN -> {
                 outbound.put("protocol", "trojan")
-                outbound.put("settings", JSONObject().put("servers", JSONArray().put(
-                    JSONObject().apply {
-                        put("address", config.address.trim())
-                        put("port", config.port)
-                        put("password", config.uuidOrPassword.trim())
-                    }
-                )))
+                outbound.put("settings", JSONObject().apply {
+                    put("address", config.address.trim())
+                    put("port", config.port)
+                    put("password", config.uuidOrPassword.trim())
+                })
             }
             ProxyProtocol.SHADOWSOCKS -> {
                 outbound.put("protocol", "shadowsocks")
-                outbound.put("settings", JSONObject().put("servers", JSONArray().put(
-                    JSONObject().apply {
-                        put("address", config.address.trim())
-                        put("port", config.port)
-                        put("method", config.cipherMethod.ifBlank { "aes-256-gcm" })
-                        put("password", config.uuidOrPassword.trim())
-                    }
-                )))
+                outbound.put("settings", JSONObject().apply {
+                    put("address", config.address.trim())
+                    put("port", config.port)
+                    put("method", config.cipherMethod.ifBlank { "aes-256-gcm" })
+                    put("password", config.uuidOrPassword.trim())
+                })
             }
         }
 
@@ -217,7 +205,7 @@ object V2RayJsonBuilder {
                     put("path", config.path.ifBlank { "/" })
                     val wsHost = config.host.trim().ifBlank { effectiveSni }
                     if (wsHost.isNotBlank()) {
-                        put("headers", JSONObject().put("Host", wsHost))
+                        put("host", wsHost)
                     }
                 })
             }

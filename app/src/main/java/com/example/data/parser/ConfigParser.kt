@@ -291,7 +291,9 @@ object ConfigParser {
             (0 until arr.length()).joinToString(",") { arr.optString(it) }
         } ?: ""
 
-        val wsHost = wsObj?.optJSONObject("headers")?.optString("Host", "") ?: ""
+        val wsHost = wsObj?.optString("host", "")?.ifBlank {
+            wsObj.optJSONObject("headers")?.optString("Host", "") ?: ""
+        } ?: ""
         val path = when (net) {
             "ws" -> wsObj?.optString("path", "") ?: ""
             "grpc" -> grpcObj?.optString("serviceName", "") ?: ""
@@ -301,11 +303,32 @@ object ConfigParser {
 
         return when (proto) {
             "vless", "vmess" -> {
-                val vnext = settings.optJSONArray("vnext")?.optJSONObject(0) ?: return null
-                val user = vnext.optJSONArray("users")?.optJSONObject(0) ?: return null
-                val address = vnext.optString("address", "")
-                val port = vnext.optInt("port", 0)
-                val id = user.optString("id", "")
+                val address: String
+                val port: Int
+                val id: String
+                val flow: String
+                val alterId: Int
+                val cipher: String
+
+                if (settings.has("address")) {
+                    // Xray-core v26 flat settings format
+                    address = settings.optString("address", "")
+                    port = settings.optInt("port", 0)
+                    id = settings.optString("id", "")
+                    flow = settings.optString("flow", "")
+                    alterId = settings.optInt("alterId", 0)
+                    cipher = settings.optString("security", settings.optString("encryption", "none"))
+                } else {
+                    // Legacy vnext format
+                    val vnext = settings.optJSONArray("vnext")?.optJSONObject(0) ?: return null
+                    val user = vnext.optJSONArray("users")?.optJSONObject(0) ?: return null
+                    address = vnext.optString("address", "")
+                    port = vnext.optInt("port", 0)
+                    id = user.optString("id", "")
+                    flow = user.optString("flow", "")
+                    alterId = user.optInt("alterId", 0)
+                    cipher = user.optString("security", user.optString("encryption", "none"))
+                }
                 if (address.isBlank() || port !in 1..65535 || id.isBlank()) return null
 
                 val entity = ProxyConfigEntity(
@@ -324,18 +347,33 @@ object ConfigParser {
                     publicKey = pbk,
                     shortId = sid,
                     spiderX = spx,
-                    flow = user.optString("flow", ""),
+                    flow = flow,
                     headerType = headerType,
-                    alterId = user.optInt("alterId", 0),
-                    cipherMethod = user.optString("security", user.optString("encryption", "none"))
+                    alterId = alterId,
+                    cipherMethod = cipher
                 )
                 entity.copy(rawUri = exportToUri(entity))
             }
             "trojan", "shadowsocks" -> {
-                val server = settings.optJSONArray("servers")?.optJSONObject(0) ?: return null
-                val address = server.optString("address", "")
-                val port = server.optInt("port", 0)
-                val pass = server.optString("password", "")
+                val address: String
+                val port: Int
+                val pass: String
+                val method: String
+
+                if (settings.has("address")) {
+                    // Xray-core v26 flat settings format
+                    address = settings.optString("address", "")
+                    port = settings.optInt("port", 0)
+                    pass = settings.optString("password", "")
+                    method = settings.optString("method", "aes-256-gcm")
+                } else {
+                    // Legacy servers format
+                    val server = settings.optJSONArray("servers")?.optJSONObject(0) ?: return null
+                    address = server.optString("address", "")
+                    port = server.optInt("port", 0)
+                    pass = server.optString("password", "")
+                    method = server.optString("method", "aes-256-gcm")
+                }
                 if (address.isBlank() || port !in 1..65535) return null
 
                 val entity = ProxyConfigEntity(
@@ -353,7 +391,7 @@ object ConfigParser {
                     fingerprint = fp,
                     publicKey = pbk,
                     shortId = sid,
-                    cipherMethod = server.optString("method", "aes-256-gcm")
+                    cipherMethod = method
                 )
                 entity.copy(rawUri = exportToUri(entity))
             }
