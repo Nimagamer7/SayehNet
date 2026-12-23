@@ -22,6 +22,42 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Download Xray-core, hev-socks5-tunnel, and geo data
+        run: |
+          mkdir -p app/libs app/src/main/assets
+
+          echo "Fetching latest 2dust/AndroidLibXrayLite (libv2ray.aar)..."
+          XRAY_URL=$(curl -fsSL https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest \
+            | python3 -c "import sys,json; assets=json.load(sys.stdin).get('assets',[]); print(next((a['browser_download_url'] for a in assets if a['name'].endswith('.aar')), ''))")
+          if [ -z "$XRAY_URL" ]; then
+            echo "ERROR: Could not find libv2ray.aar in AndroidLibXrayLite latest release"
+            exit 1
+          fi
+          curl -fL --retry 3 -o app/libs/libv2ray.aar "$XRAY_URL"
+          ls -lh app/libs/libv2ray.aar
+
+          echo "Fetching latest heiher/hev-socks5-tunnel (hev-socks5-tunnel.aar)..."
+          HEV_URL=$(curl -fsSL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest \
+            | python3 -c "import sys,json; assets=json.load(sys.stdin).get('assets',[]); print(next((a['browser_download_url'] for a in assets if a['name'].endswith('.aar')), ''))")
+          if [ -z "$HEV_URL" ]; then
+            echo "WARNING: Could not find .aar in hev-socks5-tunnel latest release, trying recent releases..."
+            HEV_URL=$(curl -fsSL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases \
+              | python3 -c "import sys,json; rels=json.load(sys.stdin); print(next((a['browser_download_url'] for r in rels for a in r.get('assets',[]) if a['name'].endswith('.aar')), ''))")
+          fi
+          if [ -z "$HEV_URL" ]; then
+            echo "ERROR: Could not find hev-socks5-tunnel.aar"
+            exit 1
+          fi
+          curl -fL --retry 3 -o app/libs/hev-socks5-tunnel.aar "$HEV_URL"
+          ls -lh app/libs/hev-socks5-tunnel.aar
+
+          echo "Downloading geoip.dat and geosite.dat..."
+          curl -fL --retry 3 -o app/src/main/assets/geoip.dat \
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" || true
+          curl -fL --retry 3 -o app/src/main/assets/geosite.dat \
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" || true
+          ls -lh app/src/main/assets/ || true
+
       - name: Prepare Android SDK licenses
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -62,7 +98,7 @@ jobs:
             fi
             ./gradlew assembleDebug --no-daemon --stacktrace
             echo "apk_path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
-            echo "apk_name=app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=SayehNet.apk" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Copy final APK for release
@@ -81,8 +117,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: SayehNet APK (Latest)
-          body: فایل نصب اندروید برنامه سایه‌نت (با تنظیمات امنیتی HTTPS و عدم پشتیبان‌گیری ناامن).
+          name: Sayeh Net APK (Latest)
+          body: فایل نصب Sayeh Net با موتور واقعی Xray-core و hev-socks5-tunnel.
           files: dist/${{ steps.build_apk.outputs.apk_name }}
           make_latest: "true"
         env:

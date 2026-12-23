@@ -31,8 +31,8 @@
     <string name="see_all">مشاهده همه</string>
     <string name="switch_server">تغییر</string>
     <string name="tun_badge">تونل TUN فعال</string>
-    <string name="engine_notice_title">حالت تونل و هسته Xray</string>
-    <string name="engine_notice_body">سرویس VPN محلی اندروید (TUN) با نظارت لحظه‌ای ترافیک و DNS روی دستگاه فعال می‌شود. برای رمزنگاری کامل پروتکل‌های VLESS/VMess/Reality می‌توانید با یک لمس کانفیگ یا خروجی Xray JSON را در v2rayNG / Hiddify اجرا کنید.</string>
+    <string name="engine_notice_title">موتور واقعی Xray + TUN</string>
+    <string name="engine_notice_body">اتصال از طریق هسته واقعی Xray-core و پل tun2socks (hev-socks5-tunnel) انجام می‌شود و همه ترافیک دستگاه با رمزنگاری VLESS / VMess / Trojan / Shadowsocks عبور داده می‌شود.</string>
 
     <!-- Configs Screen -->
     <string name="search_configs_hint">جستجو در نام، آدرس یا پروتکل…</string>

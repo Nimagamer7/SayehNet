@@ -9,24 +9,26 @@ import org.json.JSONObject
 
 object V2RayJsonBuilder {
 
-    fun buildConfigJson(config: ProxyConfigEntity, settings: AppSettings): String {
+    fun buildConfigJson(
+        config: ProxyConfigEntity,
+        settings: AppSettings,
+        hasGeoFiles: Boolean = false
+    ): String {
         val root = JSONObject()
 
         root.put("remarks", config.remark)
         root.put("log", JSONObject().put("loglevel", "warning"))
 
-        // DNS
+        // DNS (UseIPv4 prevents resolution failures on IPv4-only TUN)
         root.put("dns", JSONObject().apply {
+            put("queryStrategy", "UseIPv4")
             put("servers", JSONArray().apply {
                 put(settings.dnsServer.ifBlank { "1.1.1.1" })
-                if (settings.routingMode == RoutingMode.BYPASS_IRAN) {
-                    put("178.22.122.100")
-                }
                 put("8.8.8.8")
             })
         })
 
-        // Inbounds (standard v2rayNG local SOCKS + HTTP ports)
+        // Inbounds (local SOCKS5 + HTTP used by hev-socks5-tunnel)
         root.put("inbounds", JSONArray().apply {
             put(JSONObject().apply {
                 put("tag", "socks")
@@ -58,6 +60,7 @@ object V2RayJsonBuilder {
             put(JSONObject().apply {
                 put("tag", "direct")
                 put("protocol", "freedom")
+                put("settings", JSONObject().put("domainStrategy", "UseIP"))
             })
             put(JSONObject().apply {
                 put("tag", "block")
@@ -65,7 +68,7 @@ object V2RayJsonBuilder {
             })
         })
 
-        // Routing
+        // Routing (safe fallback CIDRs when geoip.dat/geosite.dat are not present)
         root.put("routing", JSONObject().apply {
             put("domainStrategy", "AsIs")
             put("rules", JSONArray().apply {
@@ -73,20 +76,35 @@ object V2RayJsonBuilder {
                     put(JSONObject().apply {
                         put("type", "field")
                         put("outboundTag", "direct")
-                        put("ip", JSONArray().put("geoip:private"))
+                        put("ip", JSONArray().apply {
+                            if (hasGeoFiles) {
+                                put("geoip:private")
+                            } else {
+                                put("10.0.0.0/8")
+                                put("172.16.0.0/12")
+                                put("192.168.0.0/16")
+                                put("127.0.0.0/8")
+                                put("169.254.0.0/16")
+                            }
+                        })
                     })
                 }
                 if (settings.routingMode == RoutingMode.BYPASS_IRAN) {
                     put(JSONObject().apply {
                         put("type", "field")
                         put("outboundTag", "direct")
-                        put("domain", JSONArray().put("geosite:category-ir").put("domain:.ir"))
+                        put("domain", JSONArray().apply {
+                            if (hasGeoFiles) put("geosite:category-ir")
+                            put("domain:.ir")
+                        })
                     })
-                    put(JSONObject().apply {
-                        put("type", "field")
-                        put("outboundTag", "direct")
-                        put("ip", JSONArray().put("geoip:ir"))
-                    })
+                    if (hasGeoFiles) {
+                        put(JSONObject().apply {
+                            put("type", "field")
+                            put("outboundTag", "direct")
+                            put("ip", JSONArray().put("geoip:ir"))
+                        })
+                    }
                 }
                 put(JSONObject().apply {
                     put("type", "field")
