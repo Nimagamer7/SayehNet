@@ -41,7 +41,7 @@ class SayehVpnService : VpnService() {
             }
             ACTION_START -> {
                 val nodeId = intent.getLongExtra(EXTRA_NODE_ID, 0L)
-                val nodeName = intent.getStringExtra(EXTRA_NODE_NAME) ?: "سرور سایه‌نت"
+                val nodeName = intent.getStringExtra(EXTRA_NODE_NAME) ?: "سرور Sayeh Net"
                 val host = intent.getStringExtra(EXTRA_HOST) ?: ""
                 val protocol = intent.getStringExtra(EXTRA_PROTOCOL) ?: "VLESS"
                 val dns = intent.getStringExtra(EXTRA_DNS) ?: "1.1.1.1"

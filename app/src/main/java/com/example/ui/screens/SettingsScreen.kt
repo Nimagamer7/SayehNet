@@ -290,7 +290,7 @@ fun SettingsScreen(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "سایه‌نت • نسخه 1.0",
+                            text = "Sayeh Net • نسخه 1.0",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )

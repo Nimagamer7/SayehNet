@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">سایه‌نت</string>
+    <string name="app_name">Sayeh Net</string>
     <string name="app_tagline">مدیریت هوشمند کانفیگ‌های V2Ray</string>
 
     <!-- Navigation -->
@@ -124,7 +124,7 @@
     <string name="confirm_delete">حذف شود</string>
 
     <!-- Notifications -->
-    <string name="vpn_channel_name">وضعیت اتصال سایه‌نت</string>
-    <string name="vpn_notif_title">سایه‌نت فعال است</string>
+    <string name="vpn_channel_name">وضعیت اتصال Sayeh Net</string>
+    <string name="vpn_notif_title">Sayeh Net فعال است</string>
     <string name="vpn_notif_disconnect">قطع اتصال</string>
 </resources>
