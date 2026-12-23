@@ -86,7 +86,7 @@
     <string name="add_subscription">افزودن اشتراک</string>
     <string name="refresh_all">بروزرسانی همه</string>
     <string name="empty_subs_title">لیست اشتراکی ثبت نشده</string>
-    <string name="empty_subs_desc">لینک اشتراک V2Ray یا پنل‌های Marzban و 3x-ui را اضافه کنید تا نودها به‌صورت خودکار دریافت و دسته‌بندی شوند.</string>
+    <string name="empty_subs_desc">لینک اشتراک V2Ray را اضافه کنید تا نودها به‌صورت خودکار دریافت و دسته‌بندی شوند.</string>
     <string name="sub_name_label">نام اشتراک</string>
     <string name="sub_url_label">آدرس لینک اشتراک (HTTPS)</string>
     <string name="sub_nodes_count">%1$d سرور</string>
