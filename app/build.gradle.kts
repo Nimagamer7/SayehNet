@@ -64,6 +64,12 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+      pickFirsts += listOf("**/libc++_shared.so", "**/libgojni.so", "**/libhev-socks5-tunnel.so")
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
