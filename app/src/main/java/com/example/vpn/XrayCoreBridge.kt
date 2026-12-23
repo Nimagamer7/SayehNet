@@ -85,6 +85,7 @@ object XrayCoreBridge {
         context: Context,
         configJson: String,
         tunFd: Int,
+        protectSocket: (Int) -> Boolean = { true },
         onStatus: (String) -> Unit
     ): Result<Boolean> {
         return runCatching {
@@ -124,7 +125,10 @@ object XrayCoreBridge {
                         0L
                     }
                     "prepare" -> 0L
-                    "protect" -> true
+                    "protect" -> {
+                        val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
+                        if (fd >= 0) runCatching { protectSocket(fd) }.getOrDefault(false) else true
+                    }
                     "hashCode" -> System.identityHashCode(proxy)
                     "equals" -> proxy === args?.firstOrNull()
                     "toString" -> "SayehCoreCallbackHandler"
@@ -152,19 +156,33 @@ object XrayCoreBridge {
                 it.name == "startLoop" && it.parameterCount == 2
             }
 
+            // Always prefer hev-socks5-tunnel when bundled because our Xray configJson
+            // provides socks/http inbounds (not a native Xray "tun" inbound).
+            // AndroidLibXrayLite v26 only exposes startLoop(String, int), so previously
+            // calling it with tunFd caused Xray to silently skip hev-socks5-tunnel!
+            val hevAvailable = isHevTunnelBundled()
             val usedNativeTun = try {
                 when {
-                    isHevTunnelBundled() && startOneArg != null -> {
+                    hevAvailable -> {
+                        when {
+                            startOneArg != null -> startOneArg.invoke(controller, configJson)
+                            startTwoArg != null -> startTwoArg.invoke(controller, configJson, 0)
+                            else -> {
+                                val sigs = controller.javaClass.methods
+                                    .filter { it.name.contains("start", ignoreCase = true) }
+                                    .joinToString { "${it.name}(${it.parameterCount})" }
+                                error("startLoop not found. Available: $sigs")
+                            }
+                        }
+                        false
+                    }
+                    startOneArg != null -> {
                         startOneArg.invoke(controller, configJson)
                         false
                     }
                     startTwoArg != null && tunFd >= 0 -> {
                         startTwoArg.invoke(controller, configJson, tunFd)
                         true
-                    }
-                    startOneArg != null -> {
-                        startOneArg.invoke(controller, configJson)
-                        false
                     }
                     else -> {
                         val sigs = controller.javaClass.methods
@@ -189,6 +207,21 @@ object XrayCoreBridge {
         }
     }
 
+    fun waitForLocalPort(host: String = "127.0.0.1", port: Int = 10808, timeoutMs: Long = 2500L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val ok = runCatching {
+                java.net.Socket().use { socket ->
+                    socket.connect(java.net.InetSocketAddress(host, port), 200)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+            runCatching { Thread.sleep(100L) }
+        }
+        return false
+    }
+
     @Synchronized
     fun startHevTunnel(
         context: Context,
@@ -207,7 +240,7 @@ object XrayCoreBridge {
                   ipv4: 10.88.0.2
                 socks5:
                   port: $socksPort
-                  address: '127.0.0.1'
+                  address: 127.0.0.1
                   udp: 'udp'
                 misc:
                   task-stack-size: 81920
@@ -223,12 +256,50 @@ object XrayCoreBridge {
                     it.name == "TProxyStartService" && it.parameterCount == 2
                 } ?: error("TProxyStartService(String, int) not found")
                 startMethod.isAccessible = true
-                startMethod.invoke(null, ymlFile.absolutePath, tunFd)
+                val result = startMethod.invoke(null, ymlFile.absolutePath, tunFd)
+                if (result is Boolean && !result) {
+                    error("TProxyStartService returned false")
+                }
+                if (result is Number && result.toInt() != 0) {
+                    error("TProxyStartService returned code ${result.toInt()}")
+                }
                 isTunnelRunning = true
+
+                // Verify the native tunnel thread stayed alive briefly
+                val isRunningMethod = (tProxyClass.methods + tProxyClass.declaredMethods).firstOrNull {
+                    it.name == "TProxyIsRunning" && it.parameterCount == 0
+                }
+                if (isRunningMethod != null) {
+                    isRunningMethod.isAccessible = true
+                    runCatching { Thread.sleep(150L) }
+                    val alive = runCatching { isRunningMethod.invoke(null) as? Boolean }.getOrNull()
+                    if (alive == false) {
+                        isTunnelRunning = false
+                        error("TProxyIsRunning returned false right after start")
+                    }
+                }
             } catch (t: Throwable) {
                 error(describeError("TProxyStartService", t))
             }
         }
+    }
+
+    /**
+     * Returns Pair(rxBytes/download, txBytes/upload) from hev-socks5-tunnel, or null if unavailable.
+     * In hev_socks5_tunnel_stats: [0]=txPackets, [1]=txBytes (tunnel->kernel = download),
+     * [2]=rxPackets, [3]=rxBytes (kernel->tunnel = upload).
+     */
+    fun getHevStats(): Pair<Long, Long>? {
+        if (!isTunnelRunning) return null
+        val tProxyClass = findHevTProxyClass() ?: return null
+        return runCatching {
+            val statsMethod = (tProxyClass.methods + tProxyClass.declaredMethods).firstOrNull {
+                it.name == "TProxyGetStats" && it.parameterCount == 0
+            } ?: return null
+            statsMethod.isAccessible = true
+            val arr = statsMethod.invoke(null) as? LongArray ?: return null
+            if (arr.size >= 4) Pair(arr[1].coerceAtLeast(0L), arr[3].coerceAtLeast(0L)) else null
+        }.getOrNull()
     }
 
     @Synchronized

@@ -124,15 +124,19 @@ class SayehVpnService : VpnService() {
                     context = this@SayehVpnService,
                     configJson = configJson,
                     tunFd = pfd.fd,
+                    protectSocket = { fd -> protect(fd) },
                     onStatus = { /* core status logs */ }
                 ).getOrElse { err ->
                     throw err
                 }
 
-                // If Xray started as SOCKS5 inbound, bridge TUN packets via hev-socks5-tunnel
+                // If Xray started as SOCKS5 inbound, wait for port 10808 then bridge TUN via hev-socks5-tunnel
                 if (!usedNativeTun) {
                     if (!XrayCoreBridge.isHevTunnelBundled()) {
                         error("ماژول hev-socks5-tunnel برای اتصال TUN به Xray یافت نشد")
+                    }
+                    if (!XrayCoreBridge.waitForLocalPort("127.0.0.1", 10808, timeoutMs = 2500L)) {
+                        error("[socks5] پورت محلی 10808 هسته Xray باز نشد")
                     }
                     XrayCoreBridge.startHevTunnel(
                         context = this@SayehVpnService,
@@ -175,18 +179,28 @@ class SayehVpnService : VpnService() {
         val uid = Process.myUid()
         val startRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
         val startTx = TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
-        var lastRx = startRx
-        var lastTx = startTx
+        val startHev = XrayCoreBridge.getHevStats()
+        val startHevRx = startHev?.first ?: 0L
+        val startHevTx = startHev?.second ?: 0L
+        var lastTotalRx = 0L
+        var lastTotalTx = 0L
 
         telemetryJob = scope.launch {
             while (isActive && tunInterface != null) {
                 delay(1000L)
-                val currRx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L)
-                val currTx = TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
-                val rxSpeed = (currRx - lastRx).coerceAtLeast(0L)
-                val txSpeed = (currTx - lastTx).coerceAtLeast(0L)
-                lastRx = currRx
-                lastTx = currTx
+                val uidRx = (TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L) - startRx).coerceAtLeast(0L)
+                val uidTx = (TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L) - startTx).coerceAtLeast(0L)
+                val hev = XrayCoreBridge.getHevStats()
+                val hevRx = ((hev?.first ?: 0L) - startHevRx).coerceAtLeast(0L)
+                val hevTx = ((hev?.second ?: 0L) - startHevTx).coerceAtLeast(0L)
+
+                // Use TrafficStats when active; fall back to hev-socks5-tunnel counters if TrafficStats reports 0
+                val totalRx = if (uidRx > 0L || uidTx > 0L) uidRx else hevRx
+                val totalTx = if (uidRx > 0L || uidTx > 0L) uidTx else hevTx
+                val rxSpeed = (totalRx - lastTotalRx).coerceAtLeast(0L)
+                val txSpeed = (totalTx - lastTotalTx).coerceAtLeast(0L)
+                lastTotalRx = totalRx
+                lastTotalTx = totalTx
 
                 _state.value = VpnState.Connected(
                     nodeId = nodeId,
@@ -194,8 +208,8 @@ class SayehVpnService : VpnService() {
                     host = host,
                     protocol = protocol,
                     connectedSinceMs = connectedSince,
-                    rxBytes = (currRx - startRx).coerceAtLeast(0L),
-                    txBytes = (currTx - startTx).coerceAtLeast(0L),
+                    rxBytes = totalRx,
+                    txBytes = totalTx,
                     rxSpeedBps = rxSpeed,
                     txSpeedBps = txSpeed
                 )
