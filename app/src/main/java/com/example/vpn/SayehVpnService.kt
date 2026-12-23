@@ -17,6 +17,7 @@ import com.example.R
 import com.example.SayehApp
 import com.example.data.model.VpnState
 import com.example.data.parser.V2RayJsonBuilder
+import com.example.util.FormatUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -154,7 +155,12 @@ class SayehVpnService : VpnService() {
                     protocol = protocol,
                     connectedSinceMs = connectedSince
                 )
-                updateNotification(nodeName, "متصل • $protocol • $host")
+                updateNotification(
+                    nodeName = nodeName,
+                    subtitle = "دانلود: ${FormatUtils.formatSpeed(0)}  •  آپلود: ${FormatUtils.formatSpeed(0)}",
+                    expandedText = "دانلود: ${FormatUtils.formatSpeed(0)} (${FormatUtils.formatBytes(0)})\nآپلود: ${FormatUtils.formatSpeed(0)} (${FormatUtils.formatBytes(0)})\nپروتکل: $protocol • $host",
+                    connectedSinceMs = connectedSince
+                )
                 startTelemetryLoop(nodeId, nodeName, host, protocol, connectedSince)
             } catch (e: Exception) {
                 android.util.Log.e("SayehVpnService", "Tunnel start failed", XrayCoreBridge.unwrapThrowable(e))
@@ -213,6 +219,17 @@ class SayehVpnService : VpnService() {
                     rxSpeedBps = rxSpeed,
                     txSpeedBps = txSpeed
                 )
+
+                val downSpeedStr = FormatUtils.formatSpeed(rxSpeed)
+                val upSpeedStr = FormatUtils.formatSpeed(txSpeed)
+                val downTotalStr = FormatUtils.formatBytes(totalRx)
+                val upTotalStr = FormatUtils.formatBytes(totalTx)
+                updateNotification(
+                    nodeName = nodeName,
+                    subtitle = "دانلود: $downSpeedStr  •  آپلود: $upSpeedStr",
+                    expandedText = "دانلود: $downSpeedStr  (کل: $downTotalStr)\nآپلود: $upSpeedStr  (کل: $upTotalStr)\nپروتکل: $protocol • $host",
+                    connectedSinceMs = connectedSince
+                )
             }
         }
     }
@@ -263,12 +280,22 @@ class SayehVpnService : VpnService() {
         }
     }
 
-    private fun updateNotification(title: String, subtitle: String) {
+    private fun updateNotification(
+        nodeName: String,
+        subtitle: String,
+        expandedText: String? = null,
+        connectedSinceMs: Long? = null
+    ) {
         val manager = getSystemService(NotificationManager::class.java)
-        manager?.notify(NOTIFICATION_ID, buildNotification(title, subtitle))
+        manager?.notify(NOTIFICATION_ID, buildNotification(nodeName, subtitle, expandedText, connectedSinceMs))
     }
 
-    private fun buildNotification(nodeName: String, subtitle: String): Notification {
+    private fun buildNotification(
+        nodeName: String,
+        subtitle: String,
+        expandedText: String? = null,
+        connectedSinceMs: Long? = null
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -283,15 +310,27 @@ class SayehVpnService : VpnService() {
             this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("${getString(R.string.vpn_notif_title)} — $nodeName")
             .setContentText(subtitle)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openPending)
             .addAction(0, getString(R.string.vpn_notif_disconnect), stopPending)
-            .build()
+
+        if (!expandedText.isNullOrBlank()) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
+        }
+        if (connectedSinceMs != null) {
+            builder.setShowWhen(true)
+                .setWhen(connectedSinceMs)
+                .setUsesChronometer(true)
+        }
+
+        return builder.build()
     }
 
     companion object {

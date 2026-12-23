@@ -25,7 +25,6 @@
     <string name="active_server">سرور انتخاب‌شده</string>
     <string name="no_server_selected">هنوز سروری انتخاب نشده است</string>
     <string name="no_server_hint">یک لینک VLESS، VMess، Trojan یا Shadowsocks اضافه کنید یا از لیست اشتراک دریافت کنید.</string>
-    <string name="open_in_v2ray">اجرا در v2rayNG</string>
     <string name="view_json">مشاهده JSON</string>
     <string name="quick_servers">سرورهای سریع و محبوب</string>
     <string name="see_all">مشاهده همه</string>

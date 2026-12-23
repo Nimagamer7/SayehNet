@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.text.format.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,17 +65,5 @@ object FormatUtils {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)
-    }
-
-    fun openUriInExternalClient(context: Context, uriString: String): Boolean {
-        return runCatching {
-            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(viewIntent)
-            true
-        }.getOrElse {
-            false
-        }
     }
 }

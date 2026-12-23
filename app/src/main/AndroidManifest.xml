@@ -10,27 +10,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <queries>
-        <package android:name="com.v2ray.ang" />
-        <package android:name="app.hiddify.com" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="vless" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="vmess" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="trojan" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="ss" />
-        </intent>
-    </queries>
-
     <application
         android:name=".SayehApp"
         android:allowBackup="false"

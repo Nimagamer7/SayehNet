@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -47,7 +46,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -112,7 +110,6 @@ fun ConnectionScreen(
     onImportFile: () -> Unit,
     onOpenConfigsTab: () -> Unit,
     onViewJson: (ProxyConfigEntity) -> Unit,
-    onLaunchExternal: (ProxyConfigEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val vpn = uiState.vpnState
@@ -365,8 +362,7 @@ fun ConnectionScreen(
                         isTesting = uiState.testingNodeIds.contains(selected.id),
                         onPing = { onPingSelected(selected) },
                         onSwitch = onOpenConfigsTab,
-                        onViewJson = { onViewJson(selected) },
-                        onLaunchExternal = { onLaunchExternal(selected) }
+                        onViewJson = { onViewJson(selected) }
                     )
                 } else {
                     EmptyConnectionCard(
@@ -721,8 +717,7 @@ private fun SelectedConfigCard(
     isTesting: Boolean,
     onPing: () -> Unit,
     onSwitch: () -> Unit,
-    onViewJson: () -> Unit,
-    onLaunchExternal: () -> Unit
+    onViewJson: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -811,23 +806,6 @@ private fun SelectedConfigCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(stringResource(R.string.switch_server), maxLines = 1, style = MaterialTheme.typography.labelMedium)
                 }
-            }
-
-            Button(
-                onClick = onLaunchExternal,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("launch_external_v2ray_button"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.open_in_v2ray), fontWeight = FontWeight.SemiBold)
             }
         }
     }

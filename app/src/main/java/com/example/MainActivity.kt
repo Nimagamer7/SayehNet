@@ -208,15 +208,6 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
         }
     }
 
-    fun launchExternal(config: ProxyConfigEntity) {
-        val uri = config.rawUri.ifBlank { ConfigParser.exportToUri(config) }
-        val opened = FormatUtils.openUriInExternalClient(context, uri)
-        if (!opened) {
-            FormatUtils.copyToClipboard(context, config.remark, uri)
-            viewModel.showToastMessage("اپ v2rayNG یافت نشد؛ لینک کانفیگ کپی شد")
-        }
-    }
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 600.dp
 
@@ -300,8 +291,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 onOpenConfigsTab = { currentTab = AppTab.CONFIGS },
                                 onViewJson = { cfg ->
                                     jsonPreviewTarget = cfg.remark to viewModel.buildJsonFor(cfg)
-                                },
-                                onLaunchExternal = ::launchExternal
+                                }
                             )
 
                             AppTab.CONFIGS -> ConfigsScreen(
@@ -334,7 +324,6 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 onViewJson = { cfg ->
                                     jsonPreviewTarget = cfg.remark to viewModel.buildJsonFor(cfg)
                                 },
-                                onLaunchExternal = ::launchExternal,
                                 onPasteImport = { viewModel.importFromClipboard(context) },
                                 onOpenTextImport = { showImportDialog = true },
                                 onOpenManualAdd = {

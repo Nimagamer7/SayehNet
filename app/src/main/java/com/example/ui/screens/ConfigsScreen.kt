@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -100,7 +99,6 @@ fun ConfigsScreen(
     onCopyUri: (ProxyConfigEntity) -> Unit,
     onShareConfig: (ProxyConfigEntity) -> Unit,
     onViewJson: (ProxyConfigEntity) -> Unit,
-    onLaunchExternal: (ProxyConfigEntity) -> Unit,
     onPasteImport: () -> Unit,
     onOpenTextImport: () -> Unit,
     onOpenManualAdd: () -> Unit,
@@ -337,8 +335,7 @@ fun ConfigsScreen(
                             onDelete = { onDeleteConfig(cfg) },
                             onCopyUri = { onCopyUri(cfg) },
                             onShare = { onShareConfig(cfg) },
-                            onViewJson = { onViewJson(cfg) },
-                            onLaunchExternal = { onLaunchExternal(cfg) }
+                            onViewJson = { onViewJson(cfg) }
                         )
                     }
                 }
@@ -414,8 +411,7 @@ private fun ConfigItemCard(
     onDelete: () -> Unit,
     onCopyUri: () -> Unit,
     onShare: () -> Unit,
-    onViewJson: () -> Unit,
-    onLaunchExternal: () -> Unit
+    onViewJson: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -531,14 +527,6 @@ private fun ConfigItemCard(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.open_in_v2ray)) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onLaunchExternal()
-                            }
-                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.view_json)) },
                             leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
