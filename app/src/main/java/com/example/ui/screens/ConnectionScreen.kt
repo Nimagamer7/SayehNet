@@ -303,12 +303,15 @@ fun ConnectionScreen(
                             )
                         }
                     } else if (isError && vpn is VpnState.Error) {
-                        Text(
-                            text = vpn.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = RoseError,
-                            textAlign = TextAlign.Center
-                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = vpn.message,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                                color = RoseError,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
                     } else {
                         Text(
                             text = if (uiState.selectedConfig != null) {

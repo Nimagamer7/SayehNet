@@ -153,10 +153,11 @@ class SayehVpnService : VpnService() {
                 updateNotification(nodeName, "متصل • $protocol • $host")
                 startTelemetryLoop(nodeId, nodeName, host, protocol, connectedSince)
             } catch (e: Exception) {
+                android.util.Log.e("SayehVpnService", "Tunnel start failed", XrayCoreBridge.unwrapThrowable(e))
                 XrayCoreBridge.stopAll()
                 runCatching { tunInterface?.close() }
                 tunInterface = null
-                _state.value = VpnState.Error(e.localizedMessage ?: "خطا در اجرای تونل Xray")
+                _state.value = VpnState.Error(XrayCoreBridge.describeError("VPN", e))
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }

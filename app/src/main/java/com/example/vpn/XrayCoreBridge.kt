@@ -3,6 +3,7 @@ package com.example.vpn
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 
 /**
@@ -16,6 +17,24 @@ object XrayCoreBridge {
     private var isTunnelRunning: Boolean = false
     private var coreInitialized: Boolean = false
 
+    fun unwrapThrowable(t: Throwable): Throwable {
+        var current: Throwable = t
+        var depth = 0
+        while (depth < 8 && current is InvocationTargetException && current.targetException != null) {
+            current = current.targetException
+            depth++
+        }
+        return current
+    }
+
+    fun describeError(step: String, t: Throwable): String {
+        val root = unwrapThrowable(t)
+        val msg = root.message?.takeIf { it.isNotBlank() }
+            ?: root.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: root.javaClass.simpleName
+        return "[$step] $msg"
+    }
+
     fun isXrayCoreBundled(): Boolean {
         return runCatching {
             Class.forName("libv2ray.Libv2ray")
@@ -23,12 +42,19 @@ object XrayCoreBridge {
         }.getOrDefault(false)
     }
 
-    fun isHevTunnelBundled(): Boolean {
-        return runCatching {
-            Class.forName("hev.htproxy.TProxyService")
-            true
-        }.getOrDefault(false)
+    private fun findHevTProxyClass(): Class<*>? {
+        val candidates = listOf(
+            "hev.htproxy.TProxyService",
+            "hev.socks5.tunnel.TProxyService"
+        )
+        for (name in candidates) {
+            val found = runCatching { Class.forName(name) }.getOrNull()
+            if (found != null) return found
+        }
+        return null
     }
+
+    fun isHevTunnelBundled(): Boolean = findHevTProxyClass() != null
 
     fun ensureGeoAssets(context: Context) {
         val assetNames = listOf("geoip.dat", "geosite.dat")
@@ -63,27 +89,35 @@ object XrayCoreBridge {
     ): Result<Boolean> {
         return runCatching {
             ensureGeoAssets(context)
-            val libClass = Class.forName("libv2ray.Libv2ray")
-            val callbackClass = Class.forName("libv2ray.CoreCallbackHandler")
+            val libClass = try {
+                Class.forName("libv2ray.Libv2ray")
+            } catch (t: Throwable) {
+                error(describeError("loadLibv2ray", t))
+            }
+            val callbackClass = try {
+                Class.forName("libv2ray.CoreCallbackHandler")
+            } catch (t: Throwable) {
+                error(describeError("loadCallback", t))
+            }
 
             if (!coreInitialized) {
-                runCatching {
+                try {
                     val initMethod = libClass.methods.firstOrNull { it.name == "initCoreEnv" && it.parameterCount == 2 }
                     initMethod?.invoke(null, context.filesDir.absolutePath, "")
-                }.onFailure {
-                    Log.w(TAG, "initCoreEnv skipped: ${it.message}")
+                } catch (t: Throwable) {
+                    Log.w(TAG, describeError("initCoreEnv", t))
                 }
                 coreInitialized = true
             }
 
-            // Create callback handler via dynamic Proxy
             val callbackProxy = Proxy.newProxyInstance(
                 callbackClass.classLoader,
                 arrayOf(callbackClass)
-            ) { _, method, args ->
+            ) { proxy, method, args ->
                 when (method.name) {
-                    "startup", "shutdown", "onEmitStatus" -> {
-                        if (method.name == "onEmitStatus" && args != null && args.size >= 2) {
+                    "startup", "shutdown" -> 0L
+                    "onEmitStatus" -> {
+                        if (args != null && args.size >= 2) {
                             val msg = args[1]?.toString().orEmpty()
                             if (msg.isNotBlank()) onStatus(msg)
                         }
@@ -91,8 +125,8 @@ object XrayCoreBridge {
                     }
                     "prepare" -> 0L
                     "protect" -> true
-                    "hashCode" -> System.identityHashCode(callbackClass)
-                    "equals" -> false
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> proxy === args?.firstOrNull()
                     "toString" -> "SayehCoreCallbackHandler"
                     else -> null
                 }
@@ -100,15 +134,17 @@ object XrayCoreBridge {
 
             stopAll()
 
-            val newControllerMethod = libClass.methods.firstOrNull {
-                it.name == "newCoreController" && it.parameterCount == 1
-            } ?: error("متد newCoreController در libv2ray یافت نشد")
-
-            val controller = newControllerMethod.invoke(null, callbackProxy)
-                ?: error("ساخت کنترلر Xray ناموفق بود")
+            val controller = try {
+                val newControllerMethod = libClass.methods.firstOrNull {
+                    it.name == "newCoreController" && it.parameterCount == 1
+                } ?: error("newCoreController not found")
+                newControllerMethod.invoke(null, callbackProxy)
+                    ?: error("newCoreController returned null")
+            } catch (t: Throwable) {
+                error(describeError("newCoreController", t))
+            }
             coreController = controller
 
-            // Try 1-arg startLoop(configJson) first (for modern AndroidLibXrayLite + hev-socks5-tunnel)
             val startOneArg = controller.javaClass.methods.firstOrNull {
                 it.name == "startLoop" && it.parameterCount == 1
             }
@@ -116,29 +152,37 @@ object XrayCoreBridge {
                 it.name == "startLoop" && it.parameterCount == 2
             }
 
-            val usedNativeTun = when {
-                isHevTunnelBundled() && startOneArg != null -> {
-                    startOneArg.invoke(controller, configJson)
-                    false
+            val usedNativeTun = try {
+                when {
+                    isHevTunnelBundled() && startOneArg != null -> {
+                        startOneArg.invoke(controller, configJson)
+                        false
+                    }
+                    startTwoArg != null && tunFd >= 0 -> {
+                        startTwoArg.invoke(controller, configJson, tunFd)
+                        true
+                    }
+                    startOneArg != null -> {
+                        startOneArg.invoke(controller, configJson)
+                        false
+                    }
+                    else -> {
+                        val sigs = controller.javaClass.methods
+                            .filter { it.name.contains("start", ignoreCase = true) }
+                            .joinToString { "${it.name}(${it.parameterCount})" }
+                        error("startLoop not found. Available: $sigs")
+                    }
                 }
-                startTwoArg != null && tunFd >= 0 -> {
-                    startTwoArg.invoke(controller, configJson, tunFd)
-                    true
-                }
-                startOneArg != null -> {
-                    startOneArg.invoke(controller, configJson)
-                    false
-                }
-                else -> error("متد startLoop در libv2ray یافت نشد")
+            } catch (t: Throwable) {
+                error(describeError("startLoop", t))
             }
 
-            // Confirm core actually started
             val isRunningMethod = controller.javaClass.methods.firstOrNull {
                 it.name == "getIsRunning" && it.parameterCount == 0
             }
             if (isRunningMethod != null) {
-                val running = (isRunningMethod.invoke(controller) as? Boolean) ?: true
-                if (!running) error("هسته Xray اجرا نشد (کانفیگ را بررسی کنید)")
+                val running = runCatching { (isRunningMethod.invoke(controller) as? Boolean) ?: true }.getOrDefault(true)
+                if (!running) error("[startLoop] هسته Xray متوقف ماند (کانفیگ نامعتبر است)")
             }
 
             usedNativeTun
@@ -153,7 +197,9 @@ object XrayCoreBridge {
         socksPort: Int = 10808
     ): Result<Unit> {
         return runCatching {
-            val tProxyClass = Class.forName("hev.htproxy.TProxyService")
+            val tProxyClass = findHevTProxyClass()
+                ?: error("[hevTunnel] کلاس TProxyService پیدا نشد")
+
             val ymlFile = File(context.filesDir, "hev-tunnel.yml")
             val yaml = """
                 tunnel:
@@ -172,14 +218,16 @@ object XrayCoreBridge {
             """.trimIndent()
             ymlFile.writeText(yaml)
 
-            val startMethod = tProxyClass.methods.firstOrNull {
-                it.name == "TProxyStartService" && it.parameterCount == 2
-            } ?: tProxyClass.declaredMethods.firstOrNull {
-                it.name == "TProxyStartService" && it.parameterCount == 2
-            } ?: error("متد TProxyStartService یافت نشد")
-            startMethod.isAccessible = true
-            startMethod.invoke(null, ymlFile.absolutePath, tunFd)
-            isTunnelRunning = true
+            try {
+                val startMethod = (tProxyClass.methods + tProxyClass.declaredMethods).firstOrNull {
+                    it.name == "TProxyStartService" && it.parameterCount == 2
+                } ?: error("TProxyStartService(String, int) not found")
+                startMethod.isAccessible = true
+                startMethod.invoke(null, ymlFile.absolutePath, tunFd)
+                isTunnelRunning = true
+            } catch (t: Throwable) {
+                error(describeError("TProxyStartService", t))
+            }
         }
     }
 
@@ -187,16 +235,16 @@ object XrayCoreBridge {
     fun stopAll() {
         if (isTunnelRunning) {
             runCatching {
-                val tProxyClass = Class.forName("hev.htproxy.TProxyService")
-                val stopMethod = tProxyClass.methods.firstOrNull {
-                    it.name == "TProxyStopService" && it.parameterCount == 0
-                } ?: tProxyClass.declaredMethods.firstOrNull {
-                    it.name == "TProxyStopService" && it.parameterCount == 0
+                val tProxyClass = findHevTProxyClass()
+                if (tProxyClass != null) {
+                    val stopMethod = (tProxyClass.methods + tProxyClass.declaredMethods).firstOrNull {
+                        it.name == "TProxyStopService" && it.parameterCount == 0
+                    }
+                    stopMethod?.isAccessible = true
+                    stopMethod?.invoke(null)
                 }
-                stopMethod?.isAccessible = true
-                stopMethod?.invoke(null)
             }.onFailure {
-                Log.w(TAG, "TProxyStopService error: ${it.message}")
+                Log.w(TAG, describeError("TProxyStopService", it))
             }
             isTunnelRunning = false
         }
@@ -208,7 +256,7 @@ object XrayCoreBridge {
                 }
                 stopMethod?.invoke(controller)
             }.onFailure {
-                Log.w(TAG, "stopLoop error: ${it.message}")
+                Log.w(TAG, describeError("stopLoop", it))
             }
         }
         coreController = null
