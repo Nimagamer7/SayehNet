@@ -70,9 +70,9 @@ object V2RayJsonBuilder {
             })
         })
 
-        // Routing: use geoip:ir / geosite:ir when Chocolate4U Iran geo assets are present, else safe fallback
+        // Routing: keep AsIs to avoid blocking on internal DNS lookups; geosite:ir and geoip:ir match locally
         root.put("routing", JSONObject().apply {
-            put("domainStrategy", if (hasGeoFiles && settings.routingMode == RoutingMode.BYPASS_IRAN) "IPIfNonMatch" else "AsIs")
+            put("domainStrategy", "AsIs")
             put("rules", JSONArray().apply {
                 if (settings.routingMode != RoutingMode.GLOBAL) {
                     put(JSONObject().apply {

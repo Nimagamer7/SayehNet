@@ -16,6 +16,10 @@ object XrayCoreBridge {
     private var coreController: Any? = null
     private var isTunnelRunning: Boolean = false
     private var coreInitialized: Boolean = false
+    @Volatile
+    private var sessionGeneration: Long = 0L
+
+    fun currentGeneration(): Long = sessionGeneration
 
     fun unwrapThrowable(t: Throwable): Throwable {
         var current: Throwable = t
@@ -163,6 +167,7 @@ object XrayCoreBridge {
             }
 
             stopAll()
+            sessionGeneration += 1L
 
             val controller = try {
                 val newControllerMethod = libClass.methods.firstOrNull {
@@ -264,7 +269,6 @@ object XrayCoreBridge {
                 tunnel:
                   mtu: $mtu
                   ipv4: 10.88.0.2
-                  ipv6: 'fc00::1'
                 socks5:
                   port: $socksPort
                   address: 127.0.0.1
@@ -330,7 +334,10 @@ object XrayCoreBridge {
     }
 
     @Synchronized
-    fun stopAll() {
+    fun stopAll(expectedGeneration: Long? = null) {
+        if (expectedGeneration != null && expectedGeneration != sessionGeneration) {
+            return
+        }
         if (isTunnelRunning) {
             runCatching {
                 val tProxyClass = findHevTProxyClass()
