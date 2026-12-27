@@ -29,9 +29,7 @@ class ConfigRepository(
     suspend fun getAllSubscriptionsOnce(): List<SubscriptionEntity> = subscriptionDao.getAllOnce()
 
     suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyConfigEntity>) {
-        configDao.deleteBySubscription(subscriptionId)
-        val tagged = nodes.map { it.copy(subscriptionId = subscriptionId) }
-        configDao.insertAll(tagged)
+        configDao.replaceForSubscription(subscriptionId, nodes)
     }
 
     suspend fun deleteSubscription(id: Long, deleteNodes: Boolean = true) {

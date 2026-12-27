@@ -118,7 +118,7 @@ object ConfigParser {
         val params = parsed.params
         val network = (params["type"] ?: "tcp").lowercase()
         val security = (params["security"] ?: "none").lowercase()
-        val path = params["path"] ?: params["serviceName"] ?: ""
+        val path = params["path"].takeUnless { it.isNullOrBlank() } ?: params["serviceName"] ?: ""
         val remark = parsed.fragment.ifBlank { "${parsed.host}:${parsed.port}" }
 
         return ProxyConfigEntity(
@@ -149,7 +149,7 @@ object ConfigParser {
         val params = parsed.params
         val network = (params["type"] ?: "tcp").lowercase()
         val security = (params["security"] ?: "tls").lowercase()
-        val path = params["path"] ?: params["serviceName"] ?: ""
+        val path = params["path"].takeUnless { it.isNullOrBlank() } ?: params["serviceName"] ?: ""
         val remark = parsed.fragment.ifBlank { "${parsed.host}:${parsed.port}" }
 
         return ProxyConfigEntity(
@@ -274,6 +274,7 @@ object ConfigParser {
         val realityObj = stream?.optJSONObject("realitySettings")
         val wsObj = stream?.optJSONObject("wsSettings")
         val grpcObj = stream?.optJSONObject("grpcSettings")
+        val httpObj = stream?.optJSONObject("httpSettings")
         val tcpObj = stream?.optJSONObject("tcpSettings")
         val xhttpObj = stream?.optJSONObject("xhttpSettings") ?: stream?.optJSONObject("splithttpSettings")
         val httpUpgradeObj = stream?.optJSONObject("httpupgradeSettings")
@@ -293,16 +294,19 @@ object ConfigParser {
             (0 until arr.length()).joinToString(",") { arr.optString(it) }
         } ?: ""
 
+        val wsHeaderHost = wsObj?.optJSONObject("headers")?.let { headers ->
+            headers.optString("Host", "").ifBlank { headers.optString("host", "") }
+        } ?: ""
         val transportHost = when (net) {
             "xhttp", "splithttp" -> xhttpObj?.optString("host", "") ?: ""
             "httpupgrade" -> httpUpgradeObj?.optString("host", "") ?: ""
-            else -> wsObj?.optString("host", "")?.ifBlank {
-                wsObj.optJSONObject("headers")?.optString("Host", "") ?: ""
-            } ?: ""
+            "http", "h2" -> httpObj?.optJSONArray("host")?.optString(0, "") ?: ""
+            else -> wsObj?.optString("host", "")?.ifBlank { wsHeaderHost } ?: wsHeaderHost
         }
         val path = when (net) {
             "ws" -> wsObj?.optString("path", "") ?: ""
             "grpc" -> grpcObj?.optString("serviceName", "") ?: ""
+            "http", "h2" -> httpObj?.optString("path", "") ?: ""
             "xhttp", "splithttp" -> xhttpObj?.optString("path", "") ?: ""
             "httpupgrade" -> httpUpgradeObj?.optString("path", "") ?: ""
             else -> ""
@@ -318,14 +322,20 @@ object ConfigParser {
                 val alterId: Int
                 val cipher: String
 
+                val defaultCipher = if (proto == "vmess") "auto" else "none"
                 if (settings.has("address")) {
-                    // Xray-core v26 flat settings format
+                    // Xray-core v26 flat settings format (also supports optional nested users[0])
+                    val nestedUser = settings.optJSONArray("users")?.optJSONObject(0)
                     address = settings.optString("address", "")
                     port = settings.optInt("port", 0)
-                    id = settings.optString("id", "")
-                    flow = settings.optString("flow", "")
-                    alterId = settings.optInt("alterId", 0)
-                    cipher = settings.optString("security", settings.optString("encryption", "none"))
+                    id = settings.optString("id", "").ifBlank { nestedUser?.optString("id", "") ?: "" }
+                    flow = settings.optString("flow", "").ifBlank { nestedUser?.optString("flow", "") ?: "" }
+                    alterId = if (settings.has("alterId")) settings.optInt("alterId", 0) else (nestedUser?.optInt("alterId", 0) ?: 0)
+                    cipher = settings.optString("security", "")
+                        .ifBlank { settings.optString("encryption", "") }
+                        .ifBlank { nestedUser?.optString("security", "") ?: "" }
+                        .ifBlank { nestedUser?.optString("encryption", "") ?: "" }
+                        .ifBlank { defaultCipher }
                 } else {
                     // Legacy vnext format
                     val vnext = settings.optJSONArray("vnext")?.optJSONObject(0) ?: return null
@@ -335,7 +345,9 @@ object ConfigParser {
                     id = user.optString("id", "")
                     flow = user.optString("flow", "")
                     alterId = user.optInt("alterId", 0)
-                    cipher = user.optString("security", user.optString("encryption", "none"))
+                    cipher = user.optString("security", "")
+                        .ifBlank { user.optString("encryption", "") }
+                        .ifBlank { defaultCipher }
                 }
                 if (address.isBlank() || port !in 1..65535 || id.isBlank()) return null
 
@@ -464,6 +476,9 @@ object ConfigParser {
                 params["type"] = config.network.ifBlank { "tcp" }
                 if (config.sni.isNotBlank()) params["sni"] = config.sni
                 if (config.fingerprint.isNotBlank()) params["fp"] = config.fingerprint
+                if (config.publicKey.isNotBlank()) params["pbk"] = config.publicKey
+                if (config.shortId.isNotBlank()) params["sid"] = config.shortId
+                if (config.spiderX.isNotBlank()) params["spx"] = config.spiderX
                 if (config.alpn.isNotBlank()) params["alpn"] = config.alpn
                 if (config.host.isNotBlank()) params["host"] = config.host
                 if (config.path.isNotBlank()) {

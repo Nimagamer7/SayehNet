@@ -28,9 +28,12 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.atomic.AtomicInteger
 
 data class MainUiState(
     val configs: List<ProxyConfigEntity> = emptyList(),
@@ -196,6 +199,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _snackbarEvents.tryEmit("کلیپ‌بورد خالی است")
             return
         }
+        val parsed = ConfigParser.parseBulk(text)
+        if (parsed.isEmpty()) {
+            val subUrl = Regex("""https://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
+                .find(text)?.value?.trimEnd(',', ';', ')')
+            if (subUrl != null && subUrl.toHttpUrlOrNull() != null) {
+                addSubscription("", subUrl)
+                return
+            }
+        }
         importRawText(text)
     }
 
@@ -251,13 +263,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pingSingle(config: ProxyConfigEntity) {
         if (_testingNodeIds.value.contains(config.id)) return
         viewModelScope.launch {
-            _testingNodeIds.value = _testingNodeIds.value + config.id
-            val timeout = settingsRepo.settings.value.pingTimeoutMs
-            val ms = LatencyTester.tcpPing(config.address, config.port, timeout)
-            repo.updateLatency(config.id, ms)
-            _testingNodeIds.value = _testingNodeIds.value - config.id
-            val msg = if (ms >= 0) "پینگ ${config.remark}: ${ms} ms" else "${config.remark}: تایم‌اوت"
-            _snackbarEvents.emit(msg)
+            _testingNodeIds.update { it + config.id }
+            try {
+                val timeout = settingsRepo.settings.value.pingTimeoutMs
+                val ms = LatencyTester.tcpPing(config.address, config.port, timeout)
+                repo.updateLatency(config.id, ms)
+                val msg = if (ms >= 0) "پینگ ${config.remark}: ${ms} ms" else "${config.remark}: تایم‌اوت"
+                _snackbarEvents.emit(msg)
+            } finally {
+                _testingNodeIds.update { it - config.id }
+            }
         }
     }
 
@@ -273,25 +288,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _testingNodeIds.value = all.map { it.id }.toSet()
             val timeout = settingsRepo.settings.value.pingTimeoutMs
             val semaphore = Semaphore(8)
-            var reachable = 0
+            val reachable = AtomicInteger(0)
 
-            all.map { cfg ->
-                async {
-                    semaphore.withPermit {
-                        val ms = LatencyTester.tcpPing(cfg.address, cfg.port, timeout)
-                        repo.updateLatency(cfg.id, ms)
-                        if (ms >= 0) reachable++
-                        _testingNodeIds.value = _testingNodeIds.value - cfg.id
+            try {
+                all.map { cfg ->
+                    async {
+                        semaphore.withPermit {
+                            val ms = LatencyTester.tcpPing(cfg.address, cfg.port, timeout)
+                            repo.updateLatency(cfg.id, ms)
+                            if (ms >= 0) reachable.incrementAndGet()
+                            _testingNodeIds.update { it - cfg.id }
+                        }
                     }
-                }
-            }.awaitAll()
-
-            _isBatchTesting.value = false
-            _testingNodeIds.value = emptySet()
+                }.awaitAll()
+            } finally {
+                _isBatchTesting.value = false
+                _testingNodeIds.value = emptySet()
+            }
             if (settingsRepo.settings.value.autoSortByPing) {
                 _sortOption.value = SortOption.PING
             }
-            _snackbarEvents.emit("تست پینگ تمام شد: $reachable از ${all.size} سرور در دسترس")
+            _snackbarEvents.emit("تست پینگ تمام شد: ${reachable.get()} از ${all.size} سرور در دسترس")
         }
     }
 
@@ -302,8 +319,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _snackbarEvents.emit("آدرس اشتراک را وارد کنید")
                 return@launch
             }
+            if (!cleanUrl.startsWith("https://", ignoreCase = true) || cleanUrl.toHttpUrlOrNull() == null) {
+                _snackbarEvents.emit("آدرس اشتراک نامعتبر است؛ لینک باید با https:// شروع شود")
+                return@launch
+            }
             val displayName = name.trim().ifBlank { "اشتراک جدید" }
-            val tempSub = SubscriptionEntity(name = displayName, url = cleanUrl)
+            val tempSub = SubscriptionEntity(name = displayName, url = cleanUrl, lastUpdatedAt = 0L)
             val subId = repo.insertSubscription(tempSub)
             refreshSubscriptionById(subId, initialTitleProvided = name.trim().isNotBlank())
         }
@@ -318,45 +339,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshSubscriptionById(subId: Long, initialTitleProvided: Boolean) {
         if (_refreshingSubIds.value.contains(subId)) return
         val sub = repo.getSubscriptionById(subId) ?: return
-        _refreshingSubIds.value = _refreshingSubIds.value + subId
+        _refreshingSubIds.update { it + subId }
 
-        val result = fetcher.fetch(sub.url)
-        result.fold(
-            onSuccess = { fetched ->
-                repo.replaceSubscriptionNodes(subId, fetched.configs)
-                val finalName = if (!initialTitleProvided && !fetched.profileTitle.isNullOrBlank()) {
-                    fetched.profileTitle
-                } else sub.name
-                repo.updateSubscription(
-                    sub.copy(
-                        name = finalName,
-                        uploadBytes = fetched.uploadBytes,
-                        downloadBytes = fetched.downloadBytes,
-                        totalBytes = fetched.totalBytes,
-                        expireTimestamp = fetched.expireTimestamp,
-                        nodeCount = fetched.configs.size,
-                        lastUpdatedAt = System.currentTimeMillis(),
-                        lastError = null
+        try {
+            val result = fetcher.fetch(sub.url)
+            result.fold(
+                onSuccess = { fetched ->
+                    repo.replaceSubscriptionNodes(subId, fetched.configs)
+                    val finalName = if (!initialTitleProvided && !fetched.profileTitle.isNullOrBlank()) {
+                        fetched.profileTitle
+                    } else sub.name
+                    repo.updateSubscription(
+                        sub.copy(
+                            name = finalName,
+                            uploadBytes = fetched.uploadBytes,
+                            downloadBytes = fetched.downloadBytes,
+                            totalBytes = fetched.totalBytes,
+                            expireTimestamp = fetched.expireTimestamp,
+                            nodeCount = fetched.configs.size,
+                            lastUpdatedAt = System.currentTimeMillis(),
+                            lastError = null
+                        )
                     )
-                )
-                val existingSelected = repo.getAllConfigsOnce().any { it.isSelected }
-                if (!existingSelected) {
-                    repo.getAllConfigsOnce().firstOrNull()?.let { repo.selectConfig(it.id) }
+                    val allNow = repo.getAllConfigsOnce()
+                    if (allNow.isNotEmpty() && allNow.none { it.isSelected }) {
+                        repo.selectConfig(allNow.first().id)
+                    }
+                    _snackbarEvents.emit("اشتراک «$finalName» بروزرسانی شد (${fetched.configs.size} سرور)")
+                },
+                onFailure = { error ->
+                    repo.updateSubscription(
+                        sub.copy(
+                            lastError = error.localizedMessage ?: "خطا در دریافت اشتراک"
+                        )
+                    )
+                    _snackbarEvents.emit("خطا در دریافت اشتراک: ${error.localizedMessage ?: "نامشخص"}")
                 }
-                _snackbarEvents.emit("اشتراک «$finalName» بروزرسانی شد (${fetched.configs.size} سرور)")
-            },
-            onFailure = { error ->
-                repo.updateSubscription(
-                    sub.copy(
-                        lastError = error.localizedMessage ?: "خطا در دریافت اشتراک",
-                        lastUpdatedAt = System.currentTimeMillis()
-                    )
-                )
-                _snackbarEvents.emit("خطا در دریافت اشتراک: ${error.localizedMessage ?: "نامشخص"}")
-            }
-        )
-
-        _refreshingSubIds.value = _refreshingSubIds.value - subId
+            )
+        } finally {
+            _refreshingSubIds.update { it - subId }
+        }
     }
 
     fun refreshAllSubscriptions() {

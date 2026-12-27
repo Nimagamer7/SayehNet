@@ -114,11 +114,13 @@ object XrayCoreBridge {
             if (!coreInitialized) {
                 try {
                     val initMethod = libClass.methods.firstOrNull { it.name == "initCoreEnv" && it.parameterCount == 2 }
-                    initMethod?.invoke(null, context.filesDir.absolutePath, "")
+                    if (initMethod != null) {
+                        initMethod.invoke(null, context.filesDir.absolutePath, "")
+                    }
+                    coreInitialized = true
                 } catch (t: Throwable) {
                     Log.w(TAG, describeError("initCoreEnv", t))
                 }
-                coreInitialized = true
             }
 
             val callbackProxy = Proxy.newProxyInstance(

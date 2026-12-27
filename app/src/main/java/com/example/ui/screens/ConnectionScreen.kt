@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,11 +118,12 @@ fun ConnectionScreen(
     val isConnecting = vpn is VpnState.Connecting
     val isError = vpn is VpnState.Error
 
+    val connectedSinceMs = (vpn as? VpnState.Connected)?.connectedSinceMs
     var elapsedMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(vpn) {
-        if (vpn is VpnState.Connected) {
+    LaunchedEffect(connectedSinceMs) {
+        if (connectedSinceMs != null) {
             while (true) {
-                elapsedMs = (System.currentTimeMillis() - vpn.connectedSinceMs).coerceAtLeast(0L)
+                elapsedMs = (System.currentTimeMillis() - connectedSinceMs).coerceAtLeast(0L)
                 delay(1000L)
             }
         } else {
@@ -225,8 +227,10 @@ fun ConnectionScreen(
                             else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier
-                            .testTag("routing_status_chip")
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable(onClick = onOpenTextImport)
+                            .testTag("routing_status_chip")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -549,11 +553,14 @@ private fun PowerOrbButton(
 ) {
     val isConnected = vpnState is VpnState.Connected
     val isConnecting = vpnState is VpnState.Connecting
+    val isDisconnecting = vpnState is VpnState.Disconnecting
     val isError = vpnState is VpnState.Error
+    val orbSurfaceTop = if (isConnected) EmeraldPrimary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val orbSurfaceBottom = if (isConnected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
 
     val targetColor = when {
         isConnected -> EmeraldPrimary
-        isConnecting -> AmberWarning
+        isConnecting || isDisconnecting -> AmberWarning
         isError -> RoseError
         hasSelectedConfig -> CyanSecondary
         else -> MaterialTheme.colorScheme.outline
@@ -630,13 +637,10 @@ private fun PowerOrbButton(
                 )
             }
 
-            // Inner metallic obsidian circle
+            // Inner surface circle (theme-aware for both Dark and Light mode)
             drawCircle(
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        if (isConnected) EmeraldPrimary.copy(alpha = 0.24f) else Color(0xFF1A2633),
-                        if (isConnected) Color(0xFF062920) else Color(0xFF0F161F)
-                    )
+                    colors = listOf(orbSurfaceTop, orbSurfaceBottom)
                 ),
                 radius = baseRadius * 0.66f
             )
@@ -659,6 +663,7 @@ private fun PowerOrbButton(
                 text = when {
                     isConnected -> "قطع"
                     isConnecting -> "صبر…"
+                    isDisconnecting -> "قطع…"
                     else -> "اتصال"
                 },
                 style = MaterialTheme.typography.titleSmall,

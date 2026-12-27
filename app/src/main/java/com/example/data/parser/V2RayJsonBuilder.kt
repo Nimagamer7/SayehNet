@@ -60,7 +60,7 @@ object V2RayJsonBuilder {
             put(JSONObject().apply {
                 put("tag", "direct")
                 put("protocol", "freedom")
-                put("settings", JSONObject().put("domainStrategy", "UseIP"))
+                put("settings", JSONObject().put("domainStrategy", "UseIPv4"))
             })
             put(JSONObject().apply {
                 put("tag", "block")

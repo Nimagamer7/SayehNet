@@ -52,8 +52,32 @@ interface ProxyConfigDao {
     @Query("DELETE FROM proxy_configs WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("SELECT * FROM proxy_configs WHERE subscriptionId = :subscriptionId")
+    suspend fun getBySubscriptionOnce(subscriptionId: Long): List<ProxyConfigEntity>
+
     @Query("DELETE FROM proxy_configs WHERE subscriptionId = :subscriptionId")
     suspend fun deleteBySubscription(subscriptionId: Long)
+
+    @Transaction
+    suspend fun replaceForSubscription(subscriptionId: Long, newNodes: List<ProxyConfigEntity>) {
+        val oldNodes = getBySubscriptionOnce(subscriptionId)
+        val oldFavKeys = oldNodes.filter { it.isFavorite }.map { "${it.protocol}|${it.address}|${it.port}|${it.uuidOrPassword}" }.toSet()
+        val oldSelectedKey = oldNodes.firstOrNull { it.isSelected }?.let { "${it.protocol}|${it.address}|${it.port}|${it.uuidOrPassword}" }
+
+        deleteBySubscription(subscriptionId)
+        var restoredSelected = false
+        val tagged = newNodes.map { node ->
+            val key = "${node.protocol}|${node.address}|${node.port}|${node.uuidOrPassword}"
+            val shouldSelect = !restoredSelected && oldSelectedKey != null && key == oldSelectedKey
+            if (shouldSelect) restoredSelected = true
+            node.copy(
+                subscriptionId = subscriptionId,
+                isFavorite = oldFavKeys.contains(key),
+                isSelected = shouldSelect
+            )
+        }
+        insertAll(tagged)
+    }
 
     @Query("DELETE FROM proxy_configs WHERE latencyMs = -1")
     suspend fun deleteFailed()

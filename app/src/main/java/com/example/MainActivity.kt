@@ -181,6 +181,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
 
     fun requestVpnToggle() {
         val vpn = uiState.vpnState
+        if (vpn is VpnState.Disconnecting) return
         if (vpn is VpnState.Connected || vpn is VpnState.Connecting) {
             viewModel.stopVpn(context)
             return

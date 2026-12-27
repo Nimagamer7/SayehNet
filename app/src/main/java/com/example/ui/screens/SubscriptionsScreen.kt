@@ -177,17 +177,19 @@ fun SubscriptionsScreen(
             }
         }
 
-        FloatingActionButton(
-            onClick = onAddSubscriptionClick,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(16.dp)
-                .testTag("add_subscription_fab")
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_subscription))
+        if (uiState.subscriptions.isNotEmpty()) {
+            FloatingActionButton(
+                onClick = onAddSubscriptionClick,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(16.dp)
+                    .testTag("add_subscription_fab")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_subscription))
+            }
         }
     }
 }
@@ -200,9 +202,9 @@ private fun SubscriptionCard(
     onCopyUrl: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val usedBytes = (sub.uploadBytes + sub.downloadBytes).coerceAtLeast(0L)
+    val usedBytes = (sub.uploadBytes.coerceAtLeast(0L) + sub.downloadBytes.coerceAtLeast(0L)).coerceAtLeast(0L)
     val hasQuota = sub.totalBytes > 0L
-    val ratio = if (hasQuota) (usedBytes.toFloat() / sub.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val ratio = if (hasQuota) (usedBytes.toDouble() / sub.totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
     val barColor = when {
         ratio >= 0.9f -> RoseError
         ratio >= 0.7f -> AmberWarning
@@ -255,18 +257,22 @@ private fun SubscriptionCard(
                 }
             }
 
-            if (hasQuota) {
+            if (hasQuota || sub.expireTimestamp > 0L) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = stringResource(
-                                R.string.sub_used_of,
-                                FormatUtils.formatBytes(usedBytes),
-                                FormatUtils.formatBytes(sub.totalBytes)
-                            ),
+                            text = if (hasQuota) {
+                                stringResource(
+                                    R.string.sub_used_of,
+                                    FormatUtils.formatBytes(usedBytes),
+                                    FormatUtils.formatBytes(sub.totalBytes)
+                                )
+                            } else {
+                                stringResource(R.string.sub_unlimited)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -278,15 +284,17 @@ private fun SubscriptionCard(
                             )
                         }
                     }
-                    LinearProgressIndicator(
-                        progress = { ratio },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = barColor,
-                        trackColor = barColor.copy(alpha = 0.18f)
-                    )
+                    if (hasQuota) {
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = barColor,
+                            trackColor = barColor.copy(alpha = 0.18f)
+                        )
+                    }
                 }
             }
 

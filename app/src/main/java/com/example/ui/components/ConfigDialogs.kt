@@ -193,9 +193,19 @@ fun ConfigEditorDialog(
     var pbk by remember { mutableStateOf(initial?.publicKey ?: "") }
     var sid by remember { mutableStateOf(initial?.shortId ?: "") }
     var fp by remember { mutableStateOf(initial?.fingerprint ?: "chrome") }
-    var method by remember { mutableStateOf(initial?.cipherMethod ?: "aes-256-gcm") }
+    var method by remember {
+        mutableStateOf(
+            initial?.cipherMethod?.takeIf { it.isNotBlank() && it != "none" && it != "auto" }
+                ?: "aes-256-gcm"
+        )
+    }
 
-    val isValid = address.isNotBlank() && (port.toIntOrNull() ?: 0) in 1..65535 && uuidOrPassword.isNotBlank()
+    val portInt = port.toIntOrNull()
+    val portInvalid = port.isNotEmpty() && (portInt == null || portInt !in 1..65535)
+    val isValid = address.isNotBlank() &&
+        portInt != null && portInt in 1..65535 &&
+        uuidOrPassword.isNotBlank() &&
+        (protocol != ProxyProtocol.SHADOWSOCKS || method.isNotBlank())
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -246,52 +256,72 @@ fun ConfigEditorDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = address,
-                            onValueChange = { address = it },
-                            label = { Text(stringResource(R.string.field_address)) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
-                            modifier = Modifier.weight(2f)
-                        )
-                        OutlinedTextField(
-                            value = port,
-                            onValueChange = { port = it.filter { ch -> ch.isDigit() } },
-                            label = { Text(stringResource(R.string.field_port)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
-                            modifier = Modifier.weight(1f)
-                        )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = address,
+                                    onValueChange = { address = it },
+                                    label = { Text(stringResource(R.string.field_address)) },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    modifier = Modifier.weight(2f)
+                                )
+                                OutlinedTextField(
+                                    value = port,
+                                    onValueChange = { port = it.filter { ch -> ch.isDigit() }.take(5) },
+                                    label = { Text(stringResource(R.string.field_port)) },
+                                    isError = portInvalid,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = uuidOrPassword,
+                                onValueChange = { uuidOrPassword = it },
+                                label = { Text(stringResource(R.string.field_uuid)) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    textDirection = TextDirection.Ltr
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (protocol == ProxyProtocol.SHADOWSOCKS) {
+                                OutlinedTextField(
+                                    value = method,
+                                    onValueChange = { method = it },
+                                    label = { Text(stringResource(R.string.field_method)) },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
 
-                    OutlinedTextField(
-                        value = uuidOrPassword,
-                        onValueChange = { uuidOrPassword = it },
-                        label = { Text(stringResource(R.string.field_uuid)) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (protocol == ProxyProtocol.SHADOWSOCKS) {
-                        OutlinedTextField(
-                            value = method,
-                            onValueChange = { method = it },
-                            label = { Text(stringResource(R.string.field_method)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
+                    if (protocol != ProxyProtocol.SHADOWSOCKS) {
                         Text(stringResource(R.string.field_network), style = MaterialTheme.typography.labelMedium)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("tcp", "ws", "grpc", "h2").forEach { net ->
+                            listOf("tcp", "ws", "grpc", "xhttp", "httpupgrade", "h2").forEach { net ->
                                 FilterChip(
-                                    selected = network == net,
+                                    selected = network.equals(net, ignoreCase = true),
                                     onClick = { network = net },
                                     label = { Text(net.uppercase()) }
                                 )
@@ -302,72 +332,107 @@ fun ConfigEditorDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("none", "tls", "reality").forEach { sec ->
                                 FilterChip(
-                                    selected = security == sec,
-                                    onClick = { security = sec },
+                                    selected = security.equals(sec, ignoreCase = true),
+                                    onClick = {
+                                        security = sec
+                                        if (sec == "reality" && fp.isBlank()) fp = "chrome"
+                                    },
                                     label = { Text(sec.uppercase()) }
                                 )
                             }
                         }
 
-                        if (security != "none") {
-                            OutlinedTextField(
-                                value = sni,
-                                onValueChange = { sni = it },
-                                label = { Text(stringResource(R.string.field_sni)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = fp,
-                                onValueChange = { fp = it },
-                                label = { Text(stringResource(R.string.field_fp)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (security != "none") {
+                                    OutlinedTextField(
+                                        value = sni,
+                                        onValueChange = { sni = it },
+                                        label = { Text(stringResource(R.string.field_sni)) },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            textDirection = TextDirection.Ltr
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = fp,
+                                        onValueChange = { fp = it },
+                                        label = { Text(stringResource(R.string.field_fp)) },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            textDirection = TextDirection.Ltr
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
 
-                        if (security == "reality") {
-                            OutlinedTextField(
-                                value = pbk,
-                                onValueChange = { pbk = it },
-                                label = { Text(stringResource(R.string.field_pbk)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = sid,
-                                onValueChange = { sid = it },
-                                label = { Text(stringResource(R.string.field_sid)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                                if (security == "reality") {
+                                    OutlinedTextField(
+                                        value = pbk,
+                                        onValueChange = { pbk = it },
+                                        label = { Text(stringResource(R.string.field_pbk)) },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            textDirection = TextDirection.Ltr
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = sid,
+                                        onValueChange = { sid = it },
+                                        label = { Text(stringResource(R.string.field_sid)) },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            textDirection = TextDirection.Ltr
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
 
-                        if (protocol == ProxyProtocol.VLESS) {
-                            OutlinedTextField(
-                                value = flow,
-                                onValueChange = { flow = it },
-                                label = { Text(stringResource(R.string.field_flow)) },
-                                placeholder = { Text("xtls-rprx-vision") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                                if (protocol == ProxyProtocol.VLESS) {
+                                    OutlinedTextField(
+                                        value = flow,
+                                        onValueChange = { flow = it },
+                                        label = { Text(stringResource(R.string.field_flow)) },
+                                        placeholder = { Text("xtls-rprx-vision") },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            textDirection = TextDirection.Ltr
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
 
-                        OutlinedTextField(
-                            value = host,
-                            onValueChange = { host = it },
-                            label = { Text(stringResource(R.string.field_host)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = path,
-                            onValueChange = { path = it },
-                            label = { Text(stringResource(R.string.field_path)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                                OutlinedTextField(
+                                    value = host,
+                                    onValueChange = { host = it },
+                                    label = { Text(stringResource(R.string.field_host)) },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = path,
+                                    onValueChange = { path = it },
+                                    label = { Text(stringResource(R.string.field_path)) },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                        textDirection = TextDirection.Ltr
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -383,28 +448,41 @@ fun ConfigEditorDialog(
                     }
                     Button(
                         onClick = {
+                            val finalPort = portInt ?: 443
+                            val isSs = protocol == ProxyProtocol.SHADOWSOCKS
+                            val resolvedCipher = when (protocol) {
+                                ProxyProtocol.SHADOWSOCKS -> method.trim().ifBlank { "aes-256-gcm" }
+                                ProxyProtocol.VMESS -> initial?.cipherMethod
+                                    ?.takeIf { initial.protocol.equals("VMESS", true) && it.isNotBlank() }
+                                    ?: "auto"
+                                ProxyProtocol.VLESS -> initial?.cipherMethod
+                                    ?.takeIf { initial.protocol.equals("VLESS", true) && it.isNotBlank() }
+                                    ?: "none"
+                                ProxyProtocol.TROJAN -> ""
+                            }
                             val entity = (initial ?: ProxyConfigEntity(
-                                remark = remark.ifBlank { "${address.trim()}:$port" },
+                                remark = remark.ifBlank { "${address.trim()}:$finalPort" },
                                 protocol = protocol.name,
                                 address = address.trim(),
-                                port = port.toInt(),
+                                port = finalPort,
                                 uuidOrPassword = uuidOrPassword.trim()
                             )).copy(
-                                remark = remark.trim().ifBlank { "${address.trim()}:$port" },
+                                remark = remark.trim().ifBlank { "${address.trim()}:$finalPort" },
                                 protocol = protocol.name,
                                 address = address.trim(),
-                                port = port.toInt(),
+                                port = finalPort,
                                 uuidOrPassword = uuidOrPassword.trim(),
-                                network = network,
-                                security = security,
-                                sni = sni.trim(),
-                                host = host.trim(),
-                                path = path.trim(),
-                                fingerprint = fp.trim(),
-                                publicKey = pbk.trim(),
-                                shortId = sid.trim(),
-                                flow = flow.trim(),
-                                cipherMethod = if (protocol == ProxyProtocol.SHADOWSOCKS) method.trim() else (initial?.cipherMethod ?: "none")
+                                network = if (isSs) "tcp" else network,
+                                security = if (isSs) "none" else security,
+                                sni = if (isSs) "" else sni.trim(),
+                                host = if (isSs) "" else host.trim(),
+                                path = if (isSs) "" else path.trim(),
+                                fingerprint = if (isSs) "" else fp.trim(),
+                                publicKey = if (isSs) "" else pbk.trim(),
+                                shortId = if (isSs) "" else sid.trim(),
+                                flow = if (protocol == ProxyProtocol.VLESS) flow.trim() else "",
+                                alterId = 0,
+                                cipherMethod = resolvedCipher
                             )
                             onSave(entity)
                             onDismiss()

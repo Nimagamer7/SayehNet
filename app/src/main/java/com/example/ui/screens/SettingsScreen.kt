@@ -39,6 +39,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,17 +48,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.AppSettings
 import com.example.data.model.RoutingMode
 import com.example.ui.components.LtrMonoText
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.RoseError
+import com.example.util.FormatUtils
 import com.example.vpn.XrayCoreBridge
 
 @Composable
@@ -142,7 +149,13 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = settings.routingMode == mode,
                                 onClick = { onRoutingModeChange(mode) },
-                                label = { Text(shortLabel, maxLines = 1) },
+                                label = {
+                                    Text(
+                                        text = shortLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("routing_chip_${mode.key}")
@@ -185,7 +198,14 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = settings.mtu == mtuVal,
                                 onClick = { onMtuChange(mtuVal) },
-                                label = { Text("$mtuVal", fontFamily = JetBrainsMonoFamily) },
+                                label = {
+                                    Text(
+                                        text = "$mtuVal",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -295,7 +315,7 @@ fun SettingsScreen(
                     val hevBundled = remember { XrayCoreBridge.isHevTunnelBundled() }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Sayeh Net • نسخه 1.0",
+                            text = "Sayeh Net • نسخه ${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -321,26 +341,44 @@ fun SettingsScreen(
 
     if (showDnsDialog) {
         var dnsText by remember(settings.dnsServer) { mutableStateOf(settings.dnsServer) }
+        val isDnsValid = FormatUtils.isValidIpAddress(dnsText)
         AlertDialog(
             onDismissRequest = { showDnsDialog = false },
             title = { Text(stringResource(R.string.dns_server)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = dnsText,
-                        onValueChange = { dnsText = it },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = dnsText,
+                            onValueChange = { dnsText = it },
+                            singleLine = true,
+                            isError = dnsText.isNotBlank() && !isDnsValid,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                textDirection = TextDirection.Ltr
+                            ),
+                            supportingText = if (dnsText.isNotBlank() && !isDnsValid) {
+                                { Text("یک آدرس IP معتبر وارد کنید (مثال: 1.1.1.1)") }
+                            } else null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf("1.1.1.1", "8.8.8.8", "9.9.9.9").forEach { preset ->
                             FilterChip(
-                                selected = dnsText == preset,
+                                selected = dnsText.trim() == preset,
                                 onClick = { dnsText = preset },
-                                label = { Text(preset, fontFamily = JetBrainsMonoFamily) },
+                                label = {
+                                    Text(
+                                        text = preset,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -348,10 +386,13 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onDnsChange(dnsText)
-                    showDnsDialog = false
-                }) {
+                Button(
+                    enabled = isDnsValid,
+                    onClick = {
+                        onDnsChange(dnsText.trim())
+                        showDnsDialog = false
+                    }
+                ) {
                     Text(stringResource(R.string.save))
                 }
             },

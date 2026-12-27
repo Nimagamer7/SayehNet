@@ -52,18 +52,36 @@ object FormatUtils {
     }
 
     fun readFromClipboard(context: Context): String {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        return clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        return runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = clipboard?.primaryClip
+            if (clip == null || clip.itemCount == 0) return ""
+            clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        }.getOrDefault("")
     }
 
     fun shareText(context: Context, title: String, text: String) {
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+        runCatching {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
         }
-        val chooser = Intent.createChooser(sendIntent, title).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
+    }
+
+    fun isValidIpAddress(input: String): Boolean {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return false
+        val ipv4 = Regex("""^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$""")
+        if (ipv4.matches(trimmed)) return true
+        // Basic IPv6 literal check (must contain ':' and only hex digits/colons/dots)
+        if (!trimmed.contains(':') || !Regex("""^[0-9a-fA-F:.]+$""").matches(trimmed)) return false
+        return runCatching {
+            java.net.InetAddress.getByName(trimmed) is java.net.Inet6Address
+        }.getOrDefault(false)
     }
 }

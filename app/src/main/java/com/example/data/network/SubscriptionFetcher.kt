@@ -4,6 +4,7 @@ import com.example.data.db.ProxyConfigEntity
 import com.example.data.parser.ConfigParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -30,9 +31,11 @@ class SubscriptionFetcher {
             require(cleanUrl.startsWith("https://", ignoreCase = true)) {
                 "برای امنیت بیشتر، آدرس اشتراک باید با https:// شروع شود"
             }
+            val parsedUrl = cleanUrl.toHttpUrlOrNull()
+                ?: error("آدرس اشتراک معتبر نیست")
 
             val request = Request.Builder()
-                .url(cleanUrl)
+                .url(parsedUrl)
                 .header("User-Agent", "SayehNet/1.0")
                 .build()
 
@@ -40,8 +43,23 @@ class SubscriptionFetcher {
                 if (!response.isSuccessful) {
                     error("پاسخ نامعتبر سرور (HTTP ${response.code})")
                 }
-                val body = response.body?.string().orEmpty()
-                val configs = ConfigParser.parseBulk(body)
+                val rawBytes = response.body?.byteStream()?.use { stream ->
+                    val maxBytes = 10 * 1024 * 1024
+                    val buffer = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    var totalRead = 0
+                    while (true) {
+                        val read = stream.read(chunk)
+                        if (read == -1) break
+                        totalRead += read
+                        if (totalRead > maxBytes) {
+                            error("حجم پاسخ اشتراک بیش از حد مجاز است")
+                        }
+                        buffer.write(chunk, 0, read)
+                    }
+                    buffer.toString("UTF-8")
+                }.orEmpty()
+                val configs = ConfigParser.parseBulk(rawBytes)
                 if (configs.isEmpty()) {
                     error("هیچ کانفیگ معتبری در پاسخ اشتراک یافت نشد")
                 }
@@ -80,7 +98,7 @@ class SubscriptionFetcher {
         var expire = 0L
         header.split(";").forEach { part ->
             val key = part.substringBefore("=").trim().lowercase()
-            val value = part.substringAfter("=", "").trim().toLongOrNull() ?: 0L
+            val value = (part.substringAfter("=", "").trim().toLongOrNull() ?: 0L).coerceAtLeast(0L)
             when (key) {
                 "upload" -> upload = value
                 "download" -> download = value

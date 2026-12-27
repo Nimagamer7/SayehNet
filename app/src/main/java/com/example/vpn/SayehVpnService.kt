@@ -18,6 +18,7 @@ import com.example.SayehApp
 import com.example.data.model.VpnState
 import com.example.data.parser.V2RayJsonBuilder
 import com.example.util.FormatUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,8 +38,18 @@ class SayehVpnService : VpnService() {
     private var telemetryJob: Job? = null
     private var startJob: Job? = null
 
+    private var stopJob: Job? = null
+    @Volatile
+    private var activeSessionId: Long = 0L
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            if (_state.value !is VpnState.Connected && _state.value !is VpnState.Connecting) {
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_STOP -> {
                 stopTunnel()
                 return START_NOT_STICKY
@@ -75,13 +86,26 @@ class SayehVpnService : VpnService() {
             return
         }
 
+        val sessionId = System.nanoTime()
+        activeSessionId = sessionId
+        stopJob?.cancel()
+        stopJob = null
+        telemetryJob?.cancel()
+        telemetryJob = null
         startJob?.cancel()
         startJob = scope.launch {
             try {
+                // Clean up any previous session before establishing a new tunnel
+                XrayCoreBridge.stopAll()
+                runCatching { tunInterface?.close() }
+                tunInterface = null
+
                 if (!XrayCoreBridge.isXrayCoreBundled()) {
-                    _state.value = VpnState.Error("هسته Xray در این بیلد وجود ندارد؛ نسخه ساخته‌شده از گیت‌هاب را نصب کنید")
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    if (activeSessionId == sessionId) {
+                        _state.value = VpnState.Error("هسته Xray در این بیلد وجود ندارد؛ نسخه ساخته‌شده از گیت‌هاب را نصب کنید")
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                     return@launch
                 }
 
@@ -98,15 +122,17 @@ class SayehVpnService : VpnService() {
                     hasGeoFiles = hasGeo
                 )
 
+                val primaryDns = dns.trim().takeIf { FormatUtils.isValidIpAddress(it) } ?: "1.1.1.1"
+                val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
+
                 // Build real Android TUN interface routing ALL traffic through tun0
-                runCatching { tunInterface?.close() }
                 val builder = Builder()
                     .setSession("SayehNet • $nodeName")
                     .setMtu(mtu)
                     .addAddress("10.88.0.2", 30)
                     .addRoute("0.0.0.0", 0)
-                    .addDnsServer(dns.ifBlank { "1.1.1.1" })
-                    .addDnsServer("8.8.8.8")
+                    .addDnsServer(primaryDns)
+                    .addDnsServer(fallbackDns)
                     .allowBypass()
 
                 // Prevent Xray-core's own outbound sockets from looping into tun0
@@ -118,6 +144,10 @@ class SayehVpnService : VpnService() {
 
                 val pfd = builder.establish()
                     ?: error("مجوز ایجاد رابط TUN دریافت نشد")
+                if (activeSessionId != sessionId) {
+                    runCatching { pfd.close() }
+                    return@launch
+                }
                 tunInterface = pfd
 
                 // Start real Xray-core
@@ -147,6 +177,8 @@ class SayehVpnService : VpnService() {
                     ).getOrThrow()
                 }
 
+                if (activeSessionId != sessionId) return@launch
+
                 val connectedSince = System.currentTimeMillis()
                 _state.value = VpnState.Connected(
                     nodeId = nodeId,
@@ -161,8 +193,11 @@ class SayehVpnService : VpnService() {
                     expandedText = "دانلود: ${FormatUtils.formatSpeed(0)} (${FormatUtils.formatBytes(0)})\nآپلود: ${FormatUtils.formatSpeed(0)} (${FormatUtils.formatBytes(0)})\nپروتکل: $protocol • $host",
                     connectedSinceMs = connectedSince
                 )
-                startTelemetryLoop(nodeId, nodeName, host, protocol, connectedSince)
+                startTelemetryLoop(sessionId, nodeId, nodeName, host, protocol, connectedSince)
+            } catch (_: CancellationException) {
+                // Normal cancellation (stopped or restarted)
             } catch (e: Exception) {
+                if (activeSessionId != sessionId) return@launch
                 android.util.Log.e("SayehVpnService", "Tunnel start failed", XrayCoreBridge.unwrapThrowable(e))
                 XrayCoreBridge.stopAll()
                 runCatching { tunInterface?.close() }
@@ -175,6 +210,7 @@ class SayehVpnService : VpnService() {
     }
 
     private fun startTelemetryLoop(
+        sessionId: Long,
         nodeId: Long,
         nodeName: String,
         host: String,
@@ -192,8 +228,9 @@ class SayehVpnService : VpnService() {
         var lastTotalTx = 0L
 
         telemetryJob = scope.launch {
-            while (isActive && tunInterface != null) {
+            while (isActive && tunInterface != null && activeSessionId == sessionId) {
                 delay(1000L)
+                if (activeSessionId != sessionId || tunInterface == null) break
                 val uidRx = (TrafficStats.getUidRxBytes(uid).coerceAtLeast(0L) - startRx).coerceAtLeast(0L)
                 val uidTx = (TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L) - startTx).coerceAtLeast(0L)
                 val hev = XrayCoreBridge.getHevStats()
@@ -235,17 +272,27 @@ class SayehVpnService : VpnService() {
     }
 
     private fun stopTunnel() {
+        val stopSessionId = System.nanoTime()
+        activeSessionId = stopSessionId
         _state.value = VpnState.Disconnecting
         startJob?.cancel()
         startJob = null
         telemetryJob?.cancel()
         telemetryJob = null
-        XrayCoreBridge.stopAll()
-        runCatching { tunInterface?.close() }
-        tunInterface = null
-        _state.value = VpnState.Disconnected
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopJob?.cancel()
+        stopJob = scope.launch {
+            try {
+                XrayCoreBridge.stopAll()
+                runCatching { tunInterface?.close() }
+                tunInterface = null
+            } finally {
+                if (activeSessionId == stopSessionId) {
+                    _state.value = VpnState.Disconnected
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        }
     }
 
     override fun onRevoke() {
@@ -254,8 +301,10 @@ class SayehVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        activeSessionId = 0L
         startJob?.cancel()
         telemetryJob?.cancel()
+        stopJob?.cancel()
         XrayCoreBridge.stopAll()
         runCatching { tunInterface?.close() }
         tunInterface = null
@@ -311,7 +360,7 @@ class SayehVpnService : VpnService() {
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_vpn_notification)
             .setContentTitle("${getString(R.string.vpn_notif_title)} — $nodeName")
             .setContentText(subtitle)
             .setOngoing(true)

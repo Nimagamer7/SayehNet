@@ -52,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -463,7 +464,9 @@ private fun ConfigItemCard(
                     PingBadge(
                         latencyMs = config.latencyMs,
                         isTesting = isTesting,
-                        modifier = Modifier.clickable(onClick = onPing)
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onPing)
                     )
                 }
             }
