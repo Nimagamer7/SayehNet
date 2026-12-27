@@ -42,6 +42,16 @@ object XrayCoreBridge {
         }.getOrDefault(false)
     }
 
+    fun getXrayCoreVersion(): String? {
+        return runCatching {
+            val libClass = Class.forName("libv2ray.Libv2ray")
+            val method = libClass.methods.firstOrNull {
+                it.name == "checkVersionX" && it.parameterCount == 0
+            } ?: return null
+            (method.invoke(null) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
     private fun findHevTProxyClass(): Class<*>? {
         val candidates = listOf(
             "hev.htproxy.TProxyService",
@@ -243,7 +253,7 @@ object XrayCoreBridge {
                   address: 127.0.0.1
                   udp: 'udp'
                 misc:
-                  task-stack-size: 81920
+                  task-stack-size: 86016
                   connect-timeout: 10000
                   tcp-read-write-timeout: 300000
                   udp-read-write-timeout: 60000

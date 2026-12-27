@@ -22,36 +22,64 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Download Xray-core, hev-socks5-tunnel, and geo data
+      - name: Download latest Xray-core, hev-socks5-tunnel, and geo data
+        id: download_cores
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           mkdir -p app/libs app/src/main/assets
 
+          GH_HEADERS=(-H "Accept: application/vnd.github+json")
+          if [ -n "$GITHUB_TOKEN" ]; then
+            GH_HEADERS+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+          fi
+
           echo "Fetching latest 2dust/AndroidLibXrayLite (libv2ray.aar)..."
-          XRAY_URL=$(curl -fsSL https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest \
-            | python3 -c "import sys,json; assets=json.load(sys.stdin).get('assets',[]); print(next((a['browser_download_url'] for a in assets if a['name'].endswith('.aar')), ''))")
+          XRAY_META=$(curl -fsSL "${GH_HEADERS[@]}" https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest \
+            | python3 -c "import sys,json; r=json.load(sys.stdin); assets=r.get('assets',[]); url=next((a['browser_download_url'] for a in assets if a['name']=='libv2ray.aar'), next((a['browser_download_url'] for a in assets if a['name'].endswith('.aar')), '')); print(r.get('tag_name','unknown') + '|' + url)")
+          XRAY_TAG="${XRAY_META%%|*}"
+          XRAY_URL="${XRAY_META#*|}"
+          echo "XRAY_TAG=$XRAY_TAG"
           echo "XRAY_URL=$XRAY_URL"
           test -n "$XRAY_URL"
           curl -fL --retry 3 -o app/libs/libv2ray.aar "$XRAY_URL"
           unzip -tq app/libs/libv2ray.aar
+          echo "xray_tag=$XRAY_TAG" >> "$GITHUB_OUTPUT"
 
-          echo "Fetching heiher/hev-socks5-tunnel (.aar)..."
-          HEV_URL=$(curl -fsSL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest \
-            | python3 -c "import sys,json; assets=json.load(sys.stdin).get('assets',[]); print(next((a['browser_download_url'] for a in assets if a['name'].endswith('.aar')), ''))")
+          echo "Fetching latest heiher/hev-socks5-tunnel (.aar)..."
+          HEV_META=$(curl -fsSL "${GH_HEADERS[@]}" https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest \
+            | python3 -c "import sys,json; r=json.load(sys.stdin); assets=r.get('assets',[]); url=next((a['browser_download_url'] for a in assets if a['name']=='hev-socks5-tunnel.aar'), next((a['browser_download_url'] for a in assets if a['name'].endswith('.aar')), '')); print(r.get('tag_name','unknown') + '|' + url)")
+          HEV_TAG="${HEV_META%%|*}"
+          HEV_URL="${HEV_META#*|}"
           if [ -z "$HEV_URL" ]; then
-            HEV_URL=$(curl -fsSL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases \
-              | python3 -c "import sys,json; rels=json.load(sys.stdin); print(next((a['browser_download_url'] for r in rels for a in r.get('assets',[]) if a['name'].endswith('.aar')), ''))")
+            HEV_META=$(curl -fsSL "${GH_HEADERS[@]}" https://api.github.com/repos/heiher/hev-socks5-tunnel/releases \
+              | python3 -c "import sys,json; rels=json.load(sys.stdin); found=next(((r.get('tag_name','unknown'), a['browser_download_url']) for r in rels for a in r.get('assets',[]) if a['name']=='hev-socks5-tunnel.aar'), next(((r.get('tag_name','unknown'), a['browser_download_url']) for r in rels for a in r.get('assets',[]) if a['name'].endswith('.aar')), ('unknown',''))); print(found[0] + '|' + found[1])")
+            HEV_TAG="${HEV_META%%|*}"
+            HEV_URL="${HEV_META#*|}"
           fi
+          echo "HEV_TAG=$HEV_TAG"
           echo "HEV_URL=$HEV_URL"
           test -n "$HEV_URL"
           curl -fL --retry 3 -o app/libs/hev-socks5-tunnel.aar "$HEV_URL"
           unzip -tq app/libs/hev-socks5-tunnel.aar
+          echo "hev_tag=$HEV_TAG" >> "$GITHUB_OUTPUT"
 
-          echo "Downloading geoip.dat and geosite.dat..."
+          echo "Fetching latest Loyalsoldier/v2ray-rules-dat (geoip.dat & geosite.dat)..."
+          GEO_TAG=$(curl -fsSL "${GH_HEADERS[@]}" https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases/latest \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name','latest'))" || echo "latest")
+          echo "GEO_TAG=$GEO_TAG"
           curl -fL --retry 3 -o app/src/main/assets/geoip.dat \
-            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" || true
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" || rm -f app/src/main/assets/geoip.dat
           curl -fL --retry 3 -o app/src/main/assets/geosite.dat \
-            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" || true
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" || rm -f app/src/main/assets/geosite.dat
+          for f in app/src/main/assets/geoip.dat app/src/main/assets/geosite.dat; do
+            if [ -f "$f" ] && [ "$(wc -c < "$f")" -lt 10240 ]; then
+              echo "Removing invalid/small asset $f"
+              rm -f "$f"
+            fi
+          done
+          echo "geo_tag=$GEO_TAG" >> "$GITHUB_OUTPUT"
 
           ls -lh app/libs/ app/src/main/assets/
 
@@ -121,7 +149,11 @@ jobs:
         with:
           tag_name: latest
           name: Sayeh Net APK (Latest)
-          body: فایل نصب Sayeh Net با موتور واقعی Xray-core و hev-socks5-tunnel.
+          body: |
+            فایل نصب Sayeh Net با آخرین نسخه هسته‌های بومی:
+            - AndroidLibXrayLite / Xray-core: `${{ steps.download_cores.outputs.xray_tag }}`
+            - hev-socks5-tunnel: `${{ steps.download_cores.outputs.hev_tag }}`
+            - v2ray-rules-dat (GeoIP / GeoSite): `${{ steps.download_cores.outputs.geo_tag }}`
           files: dist/${{ steps.build_apk.outputs.apk_name }}
           make_latest: "true"
         env:

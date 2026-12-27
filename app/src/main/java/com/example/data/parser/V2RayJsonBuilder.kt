@@ -127,7 +127,6 @@ object V2RayJsonBuilder {
                     put("address", config.address.trim())
                     put("port", config.port)
                     put("id", config.uuidOrPassword.trim())
-                    put("alterId", config.alterId)
                     put("security", config.cipherMethod.ifBlank { "auto" })
                 })
             }
@@ -212,6 +211,22 @@ object V2RayJsonBuilder {
             "grpc" -> {
                 stream.put("grpcSettings", JSONObject().apply {
                     put("serviceName", config.path.trim())
+                })
+            }
+            "httpupgrade" -> {
+                stream.put("httpupgradeSettings", JSONObject().apply {
+                    put("path", config.path.ifBlank { "/" })
+                    val upgradeHost = config.host.trim().ifBlank { effectiveSni }
+                    if (upgradeHost.isNotBlank()) put("host", upgradeHost)
+                })
+            }
+            "xhttp", "splithttp" -> {
+                stream.put("network", "xhttp")
+                stream.put("xhttpSettings", JSONObject().apply {
+                    put("path", config.path.ifBlank { "/" })
+                    val xhttpHost = config.host.trim().ifBlank { effectiveSni }
+                    if (xhttpHost.isNotBlank()) put("host", xhttpHost)
+                    put("mode", "auto")
                 })
             }
             "http", "h2" -> {

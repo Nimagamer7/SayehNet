@@ -51,11 +51,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AppSettings
 import com.example.data.model.RoutingMode
+import com.example.ui.components.LtrMonoText
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.RoseError
+import com.example.vpn.XrayCoreBridge
 
 @Composable
 fun SettingsScreen(
@@ -288,14 +291,25 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
+                    val xrayVersion = remember { XrayCoreBridge.getXrayCoreVersion() }
+                    val hevBundled = remember { XrayCoreBridge.isHevTunnelBundled() }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = "Sayeh Net • نسخه 1.0",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
+                        LtrMonoText(
+                            text = if (xrayVersion != null) {
+                                "$xrayVersion • hev-socks5-tunnel: ${if (hevBundled) "OK" else "N/A"}"
+                            } else {
+                                "Cores: bundled from latest GitHub releases on build"
+                            },
+                            fontSize = 11.sp,
+                            maxLines = 2
+                        )
                         Text(
-                            text = "پشتیبانی کامل از لینک‌ها و فایل‌های VLESS، VMess، Trojan، Shadowsocks و JSON استاندارد Xray. تست پینگ به‌صورت اتصال واقعی TCP انجام می‌شود.",
+                            text = "پشتیبانی کامل از لینک‌ها و فایل‌های VLESS، VMess، Trojan، Shadowsocks و JSON استاندارد Xray (شامل XHTTP و HTTPUpgrade). تست پینگ به‌صورت اتصال واقعی TCP انجام می‌شود.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

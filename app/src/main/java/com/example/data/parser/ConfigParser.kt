@@ -275,6 +275,8 @@ object ConfigParser {
         val wsObj = stream?.optJSONObject("wsSettings")
         val grpcObj = stream?.optJSONObject("grpcSettings")
         val tcpObj = stream?.optJSONObject("tcpSettings")
+        val xhttpObj = stream?.optJSONObject("xhttpSettings") ?: stream?.optJSONObject("splithttpSettings")
+        val httpUpgradeObj = stream?.optJSONObject("httpupgradeSettings")
 
         val sni = realityObj?.optString("serverName", "")?.ifBlank {
             tlsObj?.optString("serverName", "") ?: ""
@@ -291,12 +293,18 @@ object ConfigParser {
             (0 until arr.length()).joinToString(",") { arr.optString(it) }
         } ?: ""
 
-        val wsHost = wsObj?.optString("host", "")?.ifBlank {
-            wsObj.optJSONObject("headers")?.optString("Host", "") ?: ""
-        } ?: ""
+        val transportHost = when (net) {
+            "xhttp", "splithttp" -> xhttpObj?.optString("host", "") ?: ""
+            "httpupgrade" -> httpUpgradeObj?.optString("host", "") ?: ""
+            else -> wsObj?.optString("host", "")?.ifBlank {
+                wsObj.optJSONObject("headers")?.optString("Host", "") ?: ""
+            } ?: ""
+        }
         val path = when (net) {
             "ws" -> wsObj?.optString("path", "") ?: ""
             "grpc" -> grpcObj?.optString("serviceName", "") ?: ""
+            "xhttp", "splithttp" -> xhttpObj?.optString("path", "") ?: ""
+            "httpupgrade" -> httpUpgradeObj?.optString("path", "") ?: ""
             else -> ""
         }
         val headerType = tcpObj?.optJSONObject("header")?.optString("type", "none") ?: "none"
@@ -340,7 +348,7 @@ object ConfigParser {
                     network = net,
                     security = security,
                     sni = sni,
-                    host = wsHost,
+                    host = transportHost,
                     path = path,
                     alpn = alpn,
                     fingerprint = fp,
@@ -385,7 +393,7 @@ object ConfigParser {
                     network = net,
                     security = if (proto == "trojan" && security == "none") "tls" else security,
                     sni = sni,
-                    host = wsHost,
+                    host = transportHost,
                     path = path,
                     alpn = alpn,
                     fingerprint = fp,
