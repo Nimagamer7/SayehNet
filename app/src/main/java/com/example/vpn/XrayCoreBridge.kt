@@ -18,8 +18,25 @@ object XrayCoreBridge {
     private var coreInitialized: Boolean = false
     @Volatile
     private var sessionGeneration: Long = 0L
+    private val recentLogs = ArrayDeque<String>()
 
     fun currentGeneration(): Long = sessionGeneration
+
+    @Synchronized
+    fun recordLog(msg: String) {
+        val clean = msg.trim()
+        if (clean.isEmpty()) return
+        if (recentLogs.size >= 15) recentLogs.removeFirst()
+        recentLogs.addLast(clean.take(240))
+    }
+
+    @Synchronized
+    fun getRecentLogs(): List<String> = recentLogs.toList()
+
+    @Synchronized
+    private fun clearLogs() {
+        recentLogs.clear()
+    }
 
     fun unwrapThrowable(t: Throwable): Throwable {
         var current: Throwable = t
@@ -150,7 +167,10 @@ object XrayCoreBridge {
                     "onEmitStatus" -> {
                         if (args != null && args.size >= 2) {
                             val msg = args[1]?.toString().orEmpty()
-                            if (msg.isNotBlank()) onStatus(msg)
+                            if (msg.isNotBlank()) {
+                                recordLog(msg)
+                                onStatus(msg)
+                            }
                         }
                         0L
                     }
@@ -167,6 +187,7 @@ object XrayCoreBridge {
             }
 
             stopAll()
+            clearLogs()
             sessionGeneration += 1L
 
             val controller = try {
@@ -331,6 +352,62 @@ object XrayCoreBridge {
             val arr = statsMethod.invoke(null) as? LongArray ?: return null
             if (arr.size >= 4) Pair(arr[1].coerceAtLeast(0L), arr[3].coerceAtLeast(0L)) else null
         }.getOrNull()
+    }
+
+    fun isXrayAlive(): Boolean {
+        val controller = coreController ?: return false
+        return runCatching {
+            val m = controller.javaClass.methods.firstOrNull {
+                it.name == "getIsRunning" && it.parameterCount == 0
+            } ?: return true
+            (m.invoke(controller) as? Boolean) ?: false
+        }.getOrDefault(false)
+    }
+
+    fun isHevAlive(): Boolean {
+        if (!isTunnelRunning) return false
+        val tProxyClass = findHevTProxyClass() ?: return false
+        return runCatching {
+            val m = (tProxyClass.methods + tProxyClass.declaredMethods).firstOrNull {
+                it.name == "TProxyIsRunning" && it.parameterCount == 0
+            } ?: return true
+            m.isAccessible = true
+            (m.invoke(null) as? Boolean) ?: false
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Tests real end-to-end internet connectivity directly through Xray's local HTTP proxy
+     * (bypasses TUN since Sayeh Net is in disallowedApplications).
+     */
+    fun testLocalHttpProxy(proxyPort: Int = 10809, timeoutMs: Int = 7000): Pair<Boolean, String> {
+        val startedAt = System.currentTimeMillis()
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            val proxy = java.net.Proxy(
+                java.net.Proxy.Type.HTTP,
+                java.net.InetSocketAddress("127.0.0.1", proxyPort)
+            )
+            val url = java.net.URL("https://www.gstatic.com/generate_204")
+            conn = (url.openConnection(proxy) as java.net.HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+            }
+            val code = conn.responseCode
+            val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+            if (code in 200..399) {
+                true to "HTTP $code (${elapsed} ms)"
+            } else {
+                false to "HTTP $code (${elapsed} ms)"
+            }
+        } catch (t: Throwable) {
+            val root = unwrapThrowable(t)
+            false to "${root.javaClass.simpleName}: ${root.message ?: "unknown"}"
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     @Synchronized

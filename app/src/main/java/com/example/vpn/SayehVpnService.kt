@@ -156,7 +156,7 @@ class SayehVpnService : VpnService() {
                     configJson = configJson,
                     tunFd = pfd.fd,
                     protectSocket = { fd -> protect(fd) },
-                    onStatus = { /* core status logs */ }
+                    onStatus = { msg -> XrayCoreBridge.recordLog(msg) }
                 ).getOrElse { err ->
                     throw err
                 }

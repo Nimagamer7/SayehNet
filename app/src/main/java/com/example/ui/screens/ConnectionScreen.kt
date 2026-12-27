@@ -111,6 +111,8 @@ fun ConnectionScreen(
     onImportFile: () -> Unit,
     onOpenConfigsTab: () -> Unit,
     onViewJson: (ProxyConfigEntity) -> Unit,
+    isRunningDiagnostic: Boolean = false,
+    onRunDiagnostic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vpn = uiState.vpnState
@@ -332,26 +334,41 @@ fun ConnectionScreen(
                 AnimatedVisibility(visible = isConnected) {
                     val connected = vpn as? VpnState.Connected
                     if (connected != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            TelemetryCard(
-                                label = stringResource(R.string.download_label),
-                                speed = FormatUtils.formatSpeed(connected.rxSpeedBps),
-                                total = FormatUtils.formatBytes(connected.rxBytes),
-                                accent = EmeraldPrimary,
-                                icon = Icons.Rounded.ArrowDownward,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TelemetryCard(
-                                label = stringResource(R.string.upload_label),
-                                speed = FormatUtils.formatSpeed(connected.txSpeedBps),
-                                total = FormatUtils.formatBytes(connected.txBytes),
-                                accent = CyanSecondary,
-                                icon = Icons.Rounded.ArrowUpward,
-                                modifier = Modifier.weight(1f)
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TelemetryCard(
+                                    label = stringResource(R.string.download_label),
+                                    speed = FormatUtils.formatSpeed(connected.rxSpeedBps),
+                                    total = FormatUtils.formatBytes(connected.rxBytes),
+                                    accent = EmeraldPrimary,
+                                    icon = Icons.Rounded.ArrowDownward,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TelemetryCard(
+                                    label = stringResource(R.string.upload_label),
+                                    speed = FormatUtils.formatSpeed(connected.txSpeedBps),
+                                    total = FormatUtils.formatBytes(connected.txBytes),
+                                    accent = CyanSecondary,
+                                    icon = Icons.Rounded.ArrowUpward,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = onRunDiagnostic,
+                                enabled = !isRunningDiagnostic,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("run_diagnostic_button"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (isRunningDiagnostic) "در حال تست اتصال واقعی…" else "تست اتصال واقعی / عیب‌یابی")
+                            }
                         }
                     }
                 }

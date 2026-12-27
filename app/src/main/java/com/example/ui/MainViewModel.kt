@@ -68,6 +68,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
+    private val _isRunningDiagnostic = MutableStateFlow(false)
+    val isRunningDiagnostic: StateFlow<Boolean> = _isRunningDiagnostic.asStateFlow()
+
+    private val _diagnosticReport = MutableStateFlow<String?>(null)
+    val diagnosticReport: StateFlow<String?> = _diagnosticReport.asStateFlow()
+
     val uiState: StateFlow<MainUiState> = combine(
         repo.configs,
         repo.selectedConfig,
@@ -444,6 +450,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             FormatUtils.copyToClipboard(context, "SayehNet Configs", bundle)
             _snackbarEvents.emit("مجموعه ${all.size} کانفیگ (Base64) کپی شد")
         }
+    }
+
+    fun runConnectionDiagnostic(context: Context) {
+        if (_isRunningDiagnostic.value) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _isRunningDiagnostic.value = true
+            try {
+                val cfg = uiState.value.selectedConfig
+                val settings = settingsRepo.settings.value
+                val xrayAlive = com.example.vpn.XrayCoreBridge.isXrayAlive()
+                val hevAlive = com.example.vpn.XrayCoreBridge.isHevAlive()
+                val hevStats = com.example.vpn.XrayCoreBridge.getHevStats()
+                val uid = android.os.Process.myUid()
+                val uidRx = android.net.TrafficStats.getUidRxBytes(uid)
+                val uidTx = android.net.TrafficStats.getUidTxBytes(uid)
+                val socksOpen = com.example.vpn.XrayCoreBridge.waitForLocalPort("127.0.0.1", 10808, 400L)
+                val httpOpen = com.example.vpn.XrayCoreBridge.waitForLocalPort("127.0.0.1", 10809, 400L)
+                val (httpOk, httpDetail) = if (httpOpen) {
+                    com.example.vpn.XrayCoreBridge.testLocalHttpProxy(10809, 7000)
+                } else {
+                    false to "Local HTTP port 10809 closed"
+                }
+                val hasGeo = com.example.vpn.XrayCoreBridge.hasGeoFiles(context)
+                val xrayVer = com.example.vpn.XrayCoreBridge.getXrayCoreVersion() ?: "unknown"
+                val logs = com.example.vpn.XrayCoreBridge.getRecentLogs()
+
+                val report = buildString {
+                    appendLine("=== Sayeh Net Diagnostic ===")
+                    appendLine("Xray: $xrayVer | alive=$xrayAlive")
+                    appendLine("HevTunnel: alive=$hevAlive | stats=${hevStats?.let { "rx=${it.first} tx=${it.second}" } ?: "null"}")
+                    appendLine("LocalPorts: socks10808=$socksOpen | http10809=$httpOpen")
+                    appendLine("ProxyTest (generate_204): ${if (httpOk) "OK" else "FAIL"} — $httpDetail")
+                    appendLine("UID TrafficStats: rx=$uidRx tx=$uidTx")
+                    appendLine("Routing: ${settings.routingMode.key} | hasIranGeo=$hasGeo | MTU=${settings.mtu} | DNS=${settings.dnsServer} | Mux=${settings.muxEnabled}")
+                    if (cfg != null) {
+                        appendLine("Node: proto=${cfg.protocol} net=${cfg.network} sec=${cfg.security} flow=${cfg.flow.ifBlank { "-" }} port=${cfg.port} host=${cfg.host.ifBlank { "-" }} sni=${cfg.sni.ifBlank { "-" }}")
+                    }
+                    if (logs.isNotEmpty()) {
+                        appendLine("--- Xray Status Logs ---")
+                        logs.takeLast(8).forEach { appendLine(it) }
+                    } else {
+                        appendLine("--- Xray Status Logs: (empty) ---")
+                    }
+                }.trim()
+                _diagnosticReport.value = report
+            } finally {
+                _isRunningDiagnostic.value = false
+            }
+        }
+    }
+
+    fun dismissDiagnostic() {
+        _diagnosticReport.value = null
     }
 
     fun showToastMessage(msg: String) {
