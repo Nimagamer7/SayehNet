@@ -131,6 +131,8 @@ class SayehVpnService : VpnService() {
                     .setMtu(mtu)
                     .addAddress("10.88.0.2", 30)
                     .addRoute("0.0.0.0", 0)
+                    .addAddress("fc00::1", 126)
+                    .addRoute("::", 0)
                     .addDnsServer(primaryDns)
                     .addDnsServer(fallbackDns)
                     .allowBypass()
@@ -305,13 +307,19 @@ class SayehVpnService : VpnService() {
         startJob?.cancel()
         telemetryJob?.cancel()
         stopJob?.cancel()
-        XrayCoreBridge.stopAll()
-        runCatching { tunInterface?.close() }
+        val pfdToClose = tunInterface
         tunInterface = null
         if (_state.value !is VpnState.Error) {
             _state.value = VpnState.Disconnected
         }
         scope.cancel()
+        Thread({
+            XrayCoreBridge.stopAll()
+            runCatching { pfdToClose?.close() }
+        }, "sayeh-vpn-cleanup").apply {
+            isDaemon = true
+            start()
+        }
         super.onDestroy()
     }
 

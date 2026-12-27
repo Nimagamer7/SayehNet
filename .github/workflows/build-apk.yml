@@ -65,14 +65,20 @@ jobs:
           unzip -tq app/libs/hev-socks5-tunnel.aar
           echo "hev_tag=$HEV_TAG" >> "$GITHUB_OUTPUT"
 
-          echo "Fetching latest Loyalsoldier/v2ray-rules-dat (geoip.dat & geosite.dat)..."
-          GEO_TAG=$(curl -fsSL "${GH_HEADERS[@]}" https://api.github.com/repos/Loyalsoldier/v2ray-rules-dat/releases/latest \
-            | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name','latest'))" || echo "latest")
+          echo "Fetching latest Chocolate4U/Iran-v2ray-rules (geoip.dat & geosite.dat)..."
+          GEO_TAG=$(curl -fsSL "${GH_HEADERS[@]}" https://api.github.com/repos/Chocolate4U/Iran-v2ray-rules/releases/latest \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name','latest'))" || echo "release")
           echo "GEO_TAG=$GEO_TAG"
           curl -fL --retry 3 -o app/src/main/assets/geoip.dat \
-            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" || rm -f app/src/main/assets/geoip.dat
+            "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geoip.dat" \
+            || curl -fL --retry 3 -o app/src/main/assets/geoip.dat \
+            "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geoip.dat" \
+            || rm -f app/src/main/assets/geoip.dat
           curl -fL --retry 3 -o app/src/main/assets/geosite.dat \
-            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" || rm -f app/src/main/assets/geosite.dat
+            "https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/geosite.dat" \
+            || curl -fL --retry 3 -o app/src/main/assets/geosite.dat \
+            "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geosite.dat" \
+            || rm -f app/src/main/assets/geosite.dat
           for f in app/src/main/assets/geoip.dat app/src/main/assets/geosite.dat; do
             if [ -f "$f" ] && [ "$(wc -c < "$f")" -lt 10240 ]; then
               echo "Removing invalid/small asset $f"
@@ -153,7 +159,7 @@ jobs:
             فایل نصب Sayeh Net با آخرین نسخه هسته‌های بومی:
             - AndroidLibXrayLite / Xray-core: `${{ steps.download_cores.outputs.xray_tag }}`
             - hev-socks5-tunnel: `${{ steps.download_cores.outputs.hev_tag }}`
-            - v2ray-rules-dat (GeoIP / GeoSite): `${{ steps.download_cores.outputs.geo_tag }}`
+            - Iran-v2ray-rules (GeoIP / GeoSite): `${{ steps.download_cores.outputs.geo_tag }}`
           files: dist/${{ steps.build_apk.outputs.apk_name }}
           make_latest: "true"
         env:

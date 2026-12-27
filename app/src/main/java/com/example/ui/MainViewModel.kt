@@ -323,6 +323,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _snackbarEvents.emit("آدرس اشتراک نامعتبر است؛ لینک باید با https:// شروع شود")
                 return@launch
             }
+            val existingDuplicate = repo.getAllSubscriptionsOnce()
+                .any { it.url.trim().equals(cleanUrl, ignoreCase = true) }
+            if (existingDuplicate) {
+                _snackbarEvents.emit("این لینک اشتراک قبلاً اضافه شده است")
+                return@launch
+            }
             val displayName = name.trim().ifBlank { "اشتراک جدید" }
             val tempSub = SubscriptionEntity(name = displayName, url = cleanUrl, lastUpdatedAt = 0L)
             val subId = repo.insertSubscription(tempSub)
@@ -343,14 +349,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         try {
             val result = fetcher.fetch(sub.url)
+            val currentSub = repo.getSubscriptionById(subId) ?: return
             result.fold(
                 onSuccess = { fetched ->
                     repo.replaceSubscriptionNodes(subId, fetched.configs)
                     val finalName = if (!initialTitleProvided && !fetched.profileTitle.isNullOrBlank()) {
                         fetched.profileTitle
-                    } else sub.name
+                    } else currentSub.name
                     repo.updateSubscription(
-                        sub.copy(
+                        currentSub.copy(
                             name = finalName,
                             uploadBytes = fetched.uploadBytes,
                             downloadBytes = fetched.downloadBytes,
@@ -369,7 +376,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 onFailure = { error ->
                     repo.updateSubscription(
-                        sub.copy(
+                        currentSub.copy(
                             lastError = error.localizedMessage ?: "خطا در دریافت اشتراک"
                         )
                     )

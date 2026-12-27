@@ -20,11 +20,13 @@ object V2RayJsonBuilder {
         root.put("log", JSONObject().put("loglevel", "warning"))
 
         // DNS (UseIPv4 prevents resolution failures on IPv4-only TUN)
+        val primaryDns = settings.dnsServer.trim().ifBlank { "1.1.1.1" }
+        val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
         root.put("dns", JSONObject().apply {
             put("queryStrategy", "UseIPv4")
             put("servers", JSONArray().apply {
-                put(settings.dnsServer.ifBlank { "1.1.1.1" })
-                put("8.8.8.8")
+                put(primaryDns)
+                put(fallbackDns)
             })
         })
 
@@ -68,9 +70,9 @@ object V2RayJsonBuilder {
             })
         })
 
-        // Routing: always use pure CIDRs & domain suffixes so Xray NEVER crashes on missing geo tags
+        // Routing: use geoip:ir / geosite:ir when Chocolate4U Iran geo assets are present, else safe fallback
         root.put("routing", JSONObject().apply {
-            put("domainStrategy", "AsIs")
+            put("domainStrategy", if (hasGeoFiles && settings.routingMode == RoutingMode.BYPASS_IRAN) "IPIfNonMatch" else "AsIs")
             put("rules", JSONArray().apply {
                 if (settings.routingMode != RoutingMode.GLOBAL) {
                     put(JSONObject().apply {
@@ -91,8 +93,18 @@ object V2RayJsonBuilder {
                         put("outboundTag", "direct")
                         put("domain", JSONArray().apply {
                             put("domain:.ir")
+                            if (hasGeoFiles) put("geosite:ir")
                         })
                     })
+                    if (hasGeoFiles) {
+                        put(JSONObject().apply {
+                            put("type", "field")
+                            put("outboundTag", "direct")
+                            put("ip", JSONArray().apply {
+                                put("geoip:ir")
+                            })
+                        })
+                    }
                 }
                 put(JSONObject().apply {
                     put("type", "field")
@@ -151,7 +163,9 @@ object V2RayJsonBuilder {
 
         outbound.put("streamSettings", buildStreamSettings(config))
 
-        if (settings.muxEnabled && proto != ProxyProtocol.SHADOWSOCKS && config.flow.isBlank()) {
+        val net = config.network.ifBlank { "tcp" }.lowercase()
+        val muxSupportedNet = net !in setOf("xhttp", "splithttp", "grpc")
+        if (settings.muxEnabled && proto != ProxyProtocol.SHADOWSOCKS && config.flow.isBlank() && muxSupportedNet) {
             outbound.put("mux", JSONObject().apply {
                 put("enabled", true)
                 put("concurrency", 8)

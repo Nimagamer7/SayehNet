@@ -18,7 +18,7 @@ class AppSettingsRepository(context: Context) {
             darkMode = prefs.getBoolean(KEY_DARK_MODE, true),
             routingMode = RoutingMode.fromKey(prefs.getString(KEY_ROUTING_MODE, RoutingMode.BYPASS_IRAN.key)),
             dnsServer = prefs.getString(KEY_DNS_SERVER, "1.1.1.1") ?: "1.1.1.1",
-            mtu = prefs.getInt(KEY_MTU, 1500),
+            mtu = prefs.getInt(KEY_MTU, 1420),
             muxEnabled = prefs.getBoolean(KEY_MUX_ENABLED, false),
             pingTimeoutMs = prefs.getInt(KEY_PING_TIMEOUT, 3000),
             autoSortByPing = prefs.getBoolean(KEY_AUTO_SORT, true)

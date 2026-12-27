@@ -66,28 +66,42 @@ object XrayCoreBridge {
 
     fun isHevTunnelBundled(): Boolean = findHevTProxyClass() != null
 
+    private const val GEO_MARKER_FILE = "geo_source.marker"
+    private const val GEO_SOURCE_ID = "chocolate4u-iran-v1"
+
     fun ensureGeoAssets(context: Context) {
         val assetNames = listOf("geoip.dat", "geosite.dat")
         val existingAssets = runCatching { context.assets.list("")?.toSet().orEmpty() }.getOrDefault(emptySet())
+        val markerFile = File(context.filesDir, GEO_MARKER_FILE)
+        val markerMatches = runCatching { markerFile.exists() && markerFile.readText().trim() == GEO_SOURCE_ID }.getOrDefault(false)
+        var allCopied = assetNames.all { existingAssets.contains(it) }
+
         for (name in assetNames) {
             if (!existingAssets.contains(name)) continue
             val outFile = File(context.filesDir, name)
-            if (!outFile.exists() || outFile.length() == 0L) {
+            val needsCopy = !markerMatches || !outFile.exists() || outFile.length() < 10_000L
+            if (needsCopy) {
                 runCatching {
                     context.assets.open(name).use { input ->
                         outFile.outputStream().use { output -> input.copyTo(output) }
                     }
                 }.onFailure {
+                    allCopied = false
                     Log.w(TAG, "Failed copying asset $name: ${it.message}")
                 }
             }
+        }
+        if (allCopied && !markerMatches) {
+            runCatching { markerFile.writeText(GEO_SOURCE_ID) }
         }
     }
 
     fun hasGeoFiles(context: Context): Boolean {
         val geoip = File(context.filesDir, "geoip.dat")
         val geosite = File(context.filesDir, "geosite.dat")
-        return geoip.exists() && geoip.length() > 1000L && geosite.exists() && geosite.length() > 1000L
+        val markerFile = File(context.filesDir, GEO_MARKER_FILE)
+        val markerOk = runCatching { markerFile.exists() && markerFile.readText().trim() == GEO_SOURCE_ID }.getOrDefault(false)
+        return markerOk && geoip.exists() && geoip.length() > 10_000L && geosite.exists() && geosite.length() > 10_000L
     }
 
     @Synchronized
@@ -250,6 +264,7 @@ object XrayCoreBridge {
                 tunnel:
                   mtu: $mtu
                   ipv4: 10.88.0.2
+                  ipv6: 'fc00::1'
                 socks5:
                   port: $socksPort
                   address: 127.0.0.1

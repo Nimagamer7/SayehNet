@@ -167,6 +167,7 @@ object ConfigParser {
             fingerprint = params["fp"] ?: "",
             publicKey = params["pbk"] ?: "",
             shortId = params["sid"] ?: "",
+            spiderX = params["spx"] ?: "",
             headerType = params["headerType"] ?: "none",
             rawUri = uri
         )
@@ -411,6 +412,7 @@ object ConfigParser {
                     fingerprint = fp,
                     publicKey = pbk,
                     shortId = sid,
+                    spiderX = if (proto == "trojan") spx else "",
                     cipherMethod = method
                 )
                 entity.copy(rawUri = exportToUri(entity))

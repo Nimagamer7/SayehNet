@@ -229,7 +229,9 @@ fun ConnectionScreen(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onOpenTextImport)
+                            .then(
+                                if (!isConnected) Modifier.clickable(onClick = onOpenTextImport) else Modifier
+                            )
                             .testTag("routing_status_chip")
                     ) {
                         Row(
@@ -304,15 +306,13 @@ fun ConnectionScreen(
                             )
                         }
                     } else if (isError && vpn is VpnState.Error) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(
-                                text = vpn.message,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                                color = RoseError,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            )
-                        }
+                        Text(
+                            text = vpn.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RoseError,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
                     } else {
                         Text(
                             text = if (uiState.selectedConfig != null) {

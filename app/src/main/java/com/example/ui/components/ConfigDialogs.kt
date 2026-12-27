@@ -48,6 +48,7 @@ import com.example.R
 import com.example.data.db.ProxyConfigEntity
 import com.example.data.model.ProxyProtocol
 import com.example.ui.theme.JetBrainsMonoFamily
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
 fun ImportTextDialog(
@@ -118,6 +119,9 @@ fun AddSubscriptionDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    val trimmedUrl = url.trim()
+    val isUrlValid = trimmedUrl.startsWith("https://", ignoreCase = true) && trimmedUrl.toHttpUrlOrNull() != null
+    val showUrlError = trimmedUrl.isNotEmpty() && !isUrlValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -141,6 +145,14 @@ fun AddSubscriptionDialog(
                         label = { Text(stringResource(R.string.sub_url_label)) },
                         placeholder = { Text("https://example.com/sub", fontFamily = JetBrainsMonoFamily) },
                         singleLine = true,
+                        isError = showUrlError,
+                        supportingText = if (showUrlError) {
+                            {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Text("لینک اشتراک باید معتبر باشد و با https:// شروع شود")
+                                }
+                            }
+                        } else null,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = JetBrainsMonoFamily,
                             textDirection = TextDirection.Ltr
@@ -156,10 +168,10 @@ fun AddSubscriptionDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onAdd(name, url)
+                    onAdd(name, trimmedUrl)
                     onDismiss()
                 },
-                enabled = url.isNotBlank(),
+                enabled = isUrlValid,
                 modifier = Modifier.testTag("confirm_add_sub_button")
             ) {
                 Text(stringResource(R.string.save))
