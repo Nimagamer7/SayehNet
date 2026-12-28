@@ -341,7 +341,7 @@ fun SettingsScreen(
 
     if (showDnsDialog) {
         var dnsText by remember(settings.dnsServer) { mutableStateOf(settings.dnsServer) }
-        val isDnsValid = FormatUtils.isValidIpAddress(dnsText)
+        val isDnsValid = FormatUtils.isValidIpv4Address(dnsText)
         AlertDialog(
             onDismissRequest = { showDnsDialog = false },
             title = { Text(stringResource(R.string.dns_server)) },
@@ -358,7 +358,11 @@ fun SettingsScreen(
                                 textDirection = TextDirection.Ltr
                             ),
                             supportingText = if (dnsText.isNotBlank() && !isDnsValid) {
-                                { Text("یک آدرس IP معتبر وارد کنید (مثال: 1.1.1.1)") }
+                                {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text("یک آدرس IPv4 معتبر وارد کنید (مثال: 1.1.1.1)")
+                                    }
+                                }
                             } else null,
                             modifier = Modifier.fillMaxWidth()
                         )

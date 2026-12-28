@@ -57,7 +57,7 @@ class SubscriptionFetcher {
                         }
                         buffer.write(chunk, 0, read)
                     }
-                    buffer.toString("UTF-8")
+                    buffer.toString("UTF-8").removePrefix("\uFEFF")
                 }.orEmpty()
                 val configs = ConfigParser.parseBulk(rawBytes)
                 if (configs.isEmpty()) {

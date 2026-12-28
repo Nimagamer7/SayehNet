@@ -4,10 +4,17 @@ import com.example.data.db.ProxyConfigEntity
 import com.example.data.model.AppSettings
 import com.example.data.model.ProxyProtocol
 import com.example.data.model.RoutingMode
+import com.example.util.FormatUtils
 import org.json.JSONArray
 import org.json.JSONObject
 
 object V2RayJsonBuilder {
+
+    private fun normalizePath(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return "/"
+        return if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+    }
 
     fun buildConfigJson(
         config: ProxyConfigEntity,
@@ -20,7 +27,7 @@ object V2RayJsonBuilder {
         root.put("log", JSONObject().put("loglevel", "warning"))
 
         // DNS (UseIPv4 prevents resolution failures on IPv4-only TUN)
-        val primaryDns = settings.dnsServer.trim().ifBlank { "1.1.1.1" }
+        val primaryDns = settings.dnsServer.trim().takeIf { FormatUtils.isValidIpv4Address(it) } ?: "1.1.1.1"
         val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
         root.put("dns", JSONObject().apply {
             put("queryStrategy", "UseIPv4")
@@ -177,20 +184,29 @@ object V2RayJsonBuilder {
 
     private fun buildStreamSettings(config: ProxyConfigEntity): JSONObject {
         val stream = JSONObject()
-        val net = config.network.ifBlank { "tcp" }.lowercase()
+        val rawNet = config.network.ifBlank { "tcp" }.lowercase()
+        val net = when (rawNet) {
+            "splithttp" -> "xhttp"
+            "h2" -> "http"
+            else -> rawNet
+        }
         val sec = config.security.ifBlank { "none" }.lowercase()
 
         stream.put("network", net)
         stream.put("security", sec)
 
-        val effectiveSni = config.sni.trim()
-            .ifBlank { config.host.trim() }
-            .ifBlank { config.address.trim() }
+        val addressTrimmed = config.address.trim()
+        val hostTrimmed = config.host.trim()
+        val sniTrimmed = config.sni.trim()
+        val hostFallback = hostTrimmed.ifBlank { addressTrimmed }
+        val tlsSni = sniTrimmed
+            .ifBlank { hostTrimmed }
+            .ifBlank { if (FormatUtils.isValidIpAddress(addressTrimmed)) "" else addressTrimmed }
 
         when (sec) {
             "tls" -> {
                 stream.put("tlsSettings", JSONObject().apply {
-                    if (effectiveSni.isNotBlank()) put("serverName", effectiveSni)
+                    if (tlsSni.isNotBlank()) put("serverName", tlsSni)
                     if (config.fingerprint.isNotBlank()) put("fingerprint", config.fingerprint.trim())
                     if (config.alpn.isNotBlank()) {
                         val alpnArr = JSONArray()
@@ -203,7 +219,7 @@ object V2RayJsonBuilder {
             }
             "reality" -> {
                 stream.put("realitySettings", JSONObject().apply {
-                    if (effectiveSni.isNotBlank()) put("serverName", effectiveSni)
+                    if (tlsSni.isNotBlank()) put("serverName", tlsSni)
                     put("fingerprint", config.fingerprint.ifBlank { "chrome" })
                     put("publicKey", config.publicKey.trim())
                     put("shortId", config.shortId.trim())
@@ -215,8 +231,8 @@ object V2RayJsonBuilder {
         when (net) {
             "ws" -> {
                 stream.put("wsSettings", JSONObject().apply {
-                    put("path", config.path.ifBlank { "/" })
-                    val wsHost = config.host.trim().ifBlank { effectiveSni }
+                    put("path", normalizePath(config.path))
+                    val wsHost = hostTrimmed.ifBlank { tlsSni }.ifBlank { hostFallback }
                     if (wsHost.isNotBlank()) {
                         put("host", wsHost)
                     }
@@ -229,25 +245,24 @@ object V2RayJsonBuilder {
             }
             "httpupgrade" -> {
                 stream.put("httpupgradeSettings", JSONObject().apply {
-                    put("path", config.path.ifBlank { "/" })
-                    val upgradeHost = config.host.trim().ifBlank { effectiveSni }
+                    put("path", normalizePath(config.path))
+                    val upgradeHost = hostTrimmed.ifBlank { tlsSni }.ifBlank { hostFallback }
                     if (upgradeHost.isNotBlank()) put("host", upgradeHost)
                 })
             }
-            "xhttp", "splithttp" -> {
-                stream.put("network", "xhttp")
+            "xhttp" -> {
                 stream.put("xhttpSettings", JSONObject().apply {
-                    put("path", config.path.ifBlank { "/" })
-                    val xhttpHost = config.host.trim().ifBlank { effectiveSni }
+                    put("path", normalizePath(config.path))
+                    val xhttpHost = hostTrimmed.ifBlank { tlsSni }.ifBlank { hostFallback }
                     if (xhttpHost.isNotBlank()) put("host", xhttpHost)
                     put("mode", "auto")
                 })
             }
-            "http", "h2" -> {
+            "http" -> {
                 stream.put("httpSettings", JSONObject().apply {
-                    put("path", config.path.ifBlank { "/" })
-                    if (config.host.isNotBlank()) {
-                        put("host", JSONArray().put(config.host.trim()))
+                    put("path", normalizePath(config.path))
+                    if (hostTrimmed.isNotBlank()) {
+                        put("host", JSONArray().put(hostTrimmed))
                     }
                 })
             }
@@ -258,9 +273,9 @@ object V2RayJsonBuilder {
                             put("type", "http")
                             if (config.host.isNotBlank() || config.path.isNotBlank()) {
                                 put("request", JSONObject().apply {
-                                    put("path", JSONArray().put(config.path.ifBlank { "/" }))
-                                    if (config.host.isNotBlank()) {
-                                        put("headers", JSONObject().put("Host", JSONArray().put(config.host.trim())))
+                                    put("path", JSONArray().put(normalizePath(config.path)))
+                                    if (hostTrimmed.isNotBlank()) {
+                                        put("headers", JSONObject().put("Host", JSONArray().put(hostTrimmed)))
                                     }
                                 })
                             }

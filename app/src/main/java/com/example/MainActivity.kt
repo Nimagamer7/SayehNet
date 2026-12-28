@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,7 +130,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
     var editorTarget by remember { mutableStateOf<ProxyConfigEntity?>(null) }
     var showEditorDialog by remember { mutableStateOf(false) }
     var jsonPreviewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var pendingConnectConfig by remember { mutableStateOf<ProxyConfigEntity?>(null) }
+    var pendingConnectConfigId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { msg ->
@@ -146,38 +147,61 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            pendingConnectConfig?.let { viewModel.startVpn(context, it) }
+            val targetId = pendingConnectConfigId
+            val cfg = uiState.configs.firstOrNull { it.id == targetId } ?: uiState.selectedConfig
+            cfg?.let { viewModel.startVpn(context, it) }
         } else {
             viewModel.showToastMessage("مجوز VPN توسط کاربر رد شد")
         }
-        pendingConnectConfig = null
+        pendingConnectConfigId = null
     }
 
     // Notification runtime permission launcher (Android 13+)
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        pendingConnectConfig?.let { cfg ->
+        val targetId = pendingConnectConfigId
+        val cfg = uiState.configs.firstOrNull { it.id == targetId } ?: uiState.selectedConfig
+        cfg?.let {
             val prepareIntent = VpnService.prepare(context)
             if (prepareIntent != null) {
                 vpnPermissionLauncher.launch(prepareIntent)
             } else {
-                viewModel.startVpn(context, cfg)
-                pendingConnectConfig = null
+                viewModel.startVpn(context, it)
+                pendingConnectConfigId = null
             }
         }
     }
 
-    // Zero-permission SAF file picker for .txt / .json V2Ray configs
+    // Zero-permission SAF file picker for .txt / .json V2Ray configs (capped at 10MB)
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()?.let { content ->
-                viewModel.importRawText(content)
-            } ?: viewModel.showToastMessage("امکان خواندن فایل انتخاب‌شده وجود ندارد")
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val maxBytes = 10 * 1024 * 1024
+                    val buffer = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    var totalRead = 0
+                    while (true) {
+                        val read = stream.read(chunk)
+                        if (read == -1) break
+                        totalRead += read
+                        if (totalRead > maxBytes) error("FILE_TOO_LARGE")
+                        buffer.write(chunk, 0, read)
+                    }
+                    buffer.toString("UTF-8")
+                }
+            }
+            val content = result.getOrNull()
+            when {
+                result.exceptionOrNull()?.message == "FILE_TOO_LARGE" -> {
+                    viewModel.showToastMessage("حجم فایل انتخاب‌شده بیش از ۱۰ مگابایت است")
+                }
+                content != null -> viewModel.importRawText(content)
+                else -> viewModel.showToastMessage("امکان خواندن فایل انتخاب‌شده وجود ندارد")
+            }
         }
     }
 
@@ -193,7 +217,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
             viewModel.showToastMessage("ابتدا یک کانفیگ انتخاب یا اضافه کنید")
             return
         }
-        pendingConnectConfig = selected
+        pendingConnectConfigId = selected.id
 
         val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -207,7 +231,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
             vpnPermissionLauncher.launch(prepareIntent)
         } else {
             viewModel.startVpn(context, selected)
-            pendingConnectConfig = null
+            pendingConnectConfigId = null
         }
     }
 

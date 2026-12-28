@@ -73,11 +73,17 @@ object FormatUtils {
         }
     }
 
-    fun isValidIpAddress(input: String): Boolean {
+    fun isValidIpv4Address(input: String): Boolean {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return false
         val ipv4 = Regex("""^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$""")
-        if (ipv4.matches(trimmed)) return true
+        return ipv4.matches(trimmed)
+    }
+
+    fun isValidIpAddress(input: String): Boolean {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return false
+        if (isValidIpv4Address(trimmed)) return true
         // Basic IPv6 literal check (must contain ':' and only hex digits/colons/dots)
         if (!trimmed.contains(':') || !Regex("""^[0-9a-fA-F:.]+$""").matches(trimmed)) return false
         return runCatching {

@@ -17,7 +17,7 @@ object ConfigParser {
     )
 
     fun parseBulk(rawInput: String): List<ProxyConfigEntity> {
-        val trimmed = rawInput.trim()
+        val trimmed = rawInput.removePrefix("\uFEFF").trim()
         if (trimmed.isEmpty()) return emptyList()
 
         // Try direct JSON first (full V2Ray config, outbound object, or JSON array)
@@ -29,7 +29,9 @@ object ConfigParser {
         val results = mutableListOf<ProxyConfigEntity>()
 
         // Try matching direct URIs
-        val matches = uriRegex.findAll(trimmed).map { it.value.trimEnd(',', ';', ')') }.toList()
+        val matches = uriRegex.findAll(trimmed)
+            .map { it.value.trimEnd(',', ';', ')', '،', '؛', '»', '"', '\'') }
+            .toList()
         if (matches.isNotEmpty()) {
             for (uri in matches) {
                 parseSingleUri(uri)?.let { results.add(it) }
@@ -38,13 +40,15 @@ object ConfigParser {
         }
 
         // Try Base64 decoding (common for V2Ray subscription payloads)
-        val decoded = decodeBase64Flexible(trimmed)
+        val decoded = decodeBase64Flexible(trimmed)?.removePrefix("\uFEFF")
         if (decoded != null && decoded != trimmed) {
             if (decoded.trim().startsWith("{") || decoded.trim().startsWith("[")) {
                 val fromJson = parseJson(decoded)
                 if (fromJson.isNotEmpty()) return fromJson
             }
-            val nestedMatches = uriRegex.findAll(decoded).map { it.value.trimEnd(',', ';', ')') }.toList()
+            val nestedMatches = uriRegex.findAll(decoded)
+                .map { it.value.trimEnd(',', ';', ')', '،', '؛', '»', '"', '\'') }
+                .toList()
             for (uri in nestedMatches) {
                 parseSingleUri(uri)?.let { results.add(it) }
             }
@@ -69,7 +73,7 @@ object ConfigParser {
     private fun parseVmess(uri: String): ProxyConfigEntity? {
         val afterScheme = uri.substringAfter("://").trim()
         val fragmentRemark = if (afterScheme.contains("#")) {
-            urlDecode(afterScheme.substringAfterLast("#"))
+            urlDecode(afterScheme.substringAfter("#"))
         } else ""
         val encoded = afterScheme.substringBefore("#").trim()
         val jsonStr = decodeBase64Flexible(encoded) ?: return null
@@ -83,7 +87,11 @@ object ConfigParser {
         val remark = obj.optString("ps", fragmentRemark).ifBlank { "$address:$port" }
         val network = obj.optString("net", "tcp").lowercase().ifBlank { "tcp" }
         val tlsRaw = obj.optString("tls", "none").lowercase()
-        val security = if (tlsRaw == "tls" || tlsRaw == "reality") tlsRaw else "none"
+        val security = when (tlsRaw) {
+            "tls", "true", "1" -> "tls"
+            "reality" -> "reality"
+            else -> "none"
+        }
         val sni = obj.optString("sni", "")
         val host = obj.optString("host", "")
         val path = obj.optString("path", "")
@@ -175,7 +183,7 @@ object ConfigParser {
 
     private fun parseShadowsocks(uri: String): ProxyConfigEntity? {
         val body = uri.substringAfter("://").trim()
-        val remark = if (body.contains("#")) urlDecode(body.substringAfterLast("#")) else ""
+        val remark = if (body.contains("#")) urlDecode(body.substringAfter("#")) else ""
         val withoutFragment = body.substringBefore("#")
         val withoutQuery = withoutFragment.substringBefore("?")
 
@@ -188,8 +196,9 @@ object ConfigParser {
             } else {
                 decodeBase64Flexible(userInfoRaw) ?: urlDecode(userInfoRaw)
             }
+            if (!decodedUserInfo.contains(":")) return null
             val m = decodedUserInfo.substringBefore(":")
-            val p = decodedUserInfo.substringAfter(":", "")
+            val p = decodedUserInfo.substringAfter(":")
             val (h, prt) = splitHostPort(hostPortRaw) ?: return null
             Quad(m, p, h, prt)
         } else {
@@ -198,13 +207,14 @@ object ConfigParser {
             if (!decoded.contains("@")) return null
             val userPart = decoded.substringBeforeLast("@")
             val serverPart = decoded.substringAfterLast("@")
+            if (!userPart.contains(":")) return null
             val m = userPart.substringBefore(":")
-            val p = userPart.substringAfter(":", "")
+            val p = userPart.substringAfter(":")
             val (h, prt) = splitHostPort(serverPart) ?: return null
             Quad(m, p, h, prt)
         }
 
-        if (host.isBlank() || port !in 1..65535 || method.isBlank()) return null
+        if (host.isBlank() || port !in 1..65535 || method.isBlank() || password.isBlank()) return null
 
         return ProxyConfigEntity(
             remark = remark.ifBlank { "$host:$port" },
@@ -413,6 +423,7 @@ object ConfigParser {
                     publicKey = pbk,
                     shortId = sid,
                     spiderX = if (proto == "trojan") spx else "",
+                    headerType = if (proto == "trojan") headerType else "none",
                     cipherMethod = method
                 )
                 entity.copy(rawUri = exportToUri(entity))
@@ -487,6 +498,9 @@ object ConfigParser {
                     if (config.network == "grpc") params["serviceName"] = config.path
                     else params["path"] = config.path
                 }
+                if (config.headerType != "none" && config.headerType.isNotBlank()) {
+                    params["headerType"] = config.headerType
+                }
                 val query = params.entries.joinToString("&") { "${it.key}=${urlEncode(it.value)}" }
                 "trojan://${urlEncode(config.uuidOrPassword)}@${formatHost(config.address)}:${config.port}?$query#$encodedRemark"
             }
@@ -518,7 +532,7 @@ object ConfigParser {
 
     private fun parseStandardUrl(uri: String): ParsedUrl? {
         val body = uri.substringAfter("://")
-        val fragment = if (body.contains("#")) urlDecode(body.substringAfterLast("#")) else ""
+        val fragment = if (body.contains("#")) urlDecode(body.substringAfter("#")) else ""
         val withoutFragment = body.substringBefore("#")
         val authorityAndPath = withoutFragment.substringBefore("?")
         val queryString = if (withoutFragment.contains("?")) withoutFragment.substringAfter("?") else ""

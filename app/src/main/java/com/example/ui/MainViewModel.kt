@@ -185,18 +185,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importRawText(rawText: String) {
         viewModelScope.launch {
-            val parsed = ConfigParser.parseBulk(rawText)
-            if (parsed.isEmpty()) {
-                _snackbarEvents.emit("هیچ کانفیگ معتبری شناسایی نشد (vless/vmess/trojan/ss/JSON)")
-                return@launch
+            val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                ConfigParser.parseBulk(rawText)
             }
-            val existingCount = repo.getAllConfigsOnce().size
-            val ids = repo.insertConfigs(parsed)
-            if (existingCount == 0 && ids.isNotEmpty()) {
-                repo.selectConfig(ids.first())
-            }
-            _snackbarEvents.emit("${parsed.size} کانفیگ با موفقیت افزوده شد")
+            saveParsedConfigs(parsed)
         }
+    }
+
+    private suspend fun saveParsedConfigs(parsed: List<ProxyConfigEntity>) {
+        if (parsed.isEmpty()) {
+            _snackbarEvents.emit("هیچ کانفیگ معتبری شناسایی نشد (vless/vmess/trojan/ss/JSON)")
+            return
+        }
+        val existingCount = repo.getAllConfigsOnce().size
+        val ids = repo.insertConfigs(parsed)
+        if (existingCount == 0 && ids.isNotEmpty()) {
+            repo.selectConfig(ids.first())
+        }
+        _snackbarEvents.emit("${parsed.size} کانفیگ با موفقیت افزوده شد")
     }
 
     fun importFromClipboard(context: Context) {
@@ -205,16 +211,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _snackbarEvents.tryEmit("کلیپ‌بورد خالی است")
             return
         }
-        val parsed = ConfigParser.parseBulk(text)
-        if (parsed.isEmpty()) {
-            val subUrl = Regex("""https://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
-                .find(text)?.value?.trimEnd(',', ';', ')')
-            if (subUrl != null && subUrl.toHttpUrlOrNull() != null) {
-                addSubscription("", subUrl)
-                return
+        viewModelScope.launch {
+            val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                ConfigParser.parseBulk(text)
             }
+            if (parsed.isEmpty()) {
+                val subUrl = Regex("""https://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
+                    .find(text)?.value?.trimEnd(',', ';', ')', '،', '؛')
+                if (subUrl != null && subUrl.toHttpUrlOrNull() != null) {
+                    addSubscription("", subUrl)
+                    return@launch
+                }
+            }
+            saveParsedConfigs(parsed)
         }
-        importRawText(text)
     }
 
     fun saveManualConfig(config: ProxyConfigEntity) {
@@ -247,6 +257,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteConfig(config: ProxyConfigEntity) {
         viewModelScope.launch {
+            val connected = SayehVpnService.state.value as? VpnState.Connected
+            if (connected?.nodeId == config.id) {
+                SayehVpnService.stop(getApplication())
+            }
             repo.deleteConfig(config.id)
             _snackbarEvents.emit("سرور «${config.remark}» حذف شد")
         }
@@ -254,6 +268,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pruneFailedNodes() {
         viewModelScope.launch {
+            val connected = SayehVpnService.state.value as? VpnState.Connected
+            if (connected != null && repo.getConfigById(connected.nodeId)?.isFailedPing == true) {
+                SayehVpnService.stop(getApplication())
+            }
             repo.deleteFailed()
             _snackbarEvents.emit("سرورهای دارای تایم‌اوت حذف شدند")
         }
@@ -261,6 +279,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearAllConfigs() {
         viewModelScope.launch {
+            val vpn = SayehVpnService.state.value
+            if (vpn is VpnState.Connected || vpn is VpnState.Connecting) {
+                SayehVpnService.stop(getApplication())
+            }
             repo.deleteAllConfigs()
             _snackbarEvents.emit("همه کانفیگ‌ها پاک‌سازی شدند")
         }
@@ -403,15 +425,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             _isRefreshingAllSubs.value = true
-            all.forEach { sub ->
-                refreshSubscriptionById(sub.id, initialTitleProvided = true)
+            try {
+                all.forEach { sub ->
+                    refreshSubscriptionById(sub.id, initialTitleProvided = true)
+                }
+            } finally {
+                _isRefreshingAllSubs.value = false
             }
-            _isRefreshingAllSubs.value = false
         }
     }
 
     fun deleteSubscription(sub: SubscriptionEntity) {
         viewModelScope.launch {
+            val connected = SayehVpnService.state.value as? VpnState.Connected
+            if (connected != null && repo.getConfigById(connected.nodeId)?.subscriptionId == sub.id) {
+                SayehVpnService.stop(getApplication())
+            }
             repo.deleteSubscription(sub.id, deleteNodes = true)
             _snackbarEvents.emit("اشتراک «${sub.name}» و سرورهای آن حذف شد")
         }
@@ -436,7 +465,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun buildJsonFor(config: ProxyConfigEntity): String {
-        return V2RayJsonBuilder.buildConfigJson(config, settingsRepo.settings.value)
+        val hasGeo = com.example.vpn.XrayCoreBridge.hasGeoFiles(getApplication())
+        return V2RayJsonBuilder.buildConfigJson(config, settingsRepo.settings.value, hasGeoFiles = hasGeo)
     }
 
     fun exportAllBase64(context: Context) {
@@ -457,7 +487,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _isRunningDiagnostic.value = true
             try {
-                val cfg = uiState.value.selectedConfig
+                val activeNodeId = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId
+                val cfg = activeNodeId?.let { repo.getConfigById(it) } ?: uiState.value.selectedConfig
                 val settings = settingsRepo.settings.value
                 val xrayAlive = com.example.vpn.XrayCoreBridge.isXrayAlive()
                 val hevAlive = com.example.vpn.XrayCoreBridge.isHevAlive()
@@ -475,6 +506,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val hasGeo = com.example.vpn.XrayCoreBridge.hasGeoFiles(context)
                 val xrayVer = com.example.vpn.XrayCoreBridge.getXrayCoreVersion() ?: "unknown"
                 val logs = com.example.vpn.XrayCoreBridge.getRecentLogs()
+                val hevLogs = com.example.vpn.XrayCoreBridge.getHevLogTail(context)
 
                 val report = buildString {
                     appendLine("=== Sayeh Net Diagnostic ===")
@@ -493,6 +525,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         appendLine("--- Xray Status Logs: (empty) ---")
                     }
+                    if (hevLogs.isNotEmpty()) {
+                        appendLine("--- HevTunnel Logs ---")
+                        hevLogs.forEach { appendLine(it) }
+                    } else {
+                        appendLine("--- HevTunnel Logs: (empty) ---")
+                    }
                 }.trim()
                 _diagnosticReport.value = report
             } finally {
@@ -509,12 +547,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _snackbarEvents.tryEmit(msg)
     }
 
+    private fun notifyReconnectIfActive() {
+        val vpn = SayehVpnService.state.value
+        if (vpn is VpnState.Connected || vpn is VpnState.Connecting) {
+            _snackbarEvents.tryEmit("برای اعمال تغییرات، اتصال VPN را قطع و دوباره وصل کنید")
+        }
+    }
+
     // Settings updates
     fun setDarkMode(enabled: Boolean) = settingsRepo.update { it.copy(darkMode = enabled) }
-    fun setRoutingMode(mode: RoutingMode) = settingsRepo.update { it.copy(routingMode = mode) }
-    fun setDnsServer(dns: String) = settingsRepo.update { it.copy(dnsServer = dns.trim().ifBlank { "1.1.1.1" }) }
-    fun setMtu(mtu: Int) = settingsRepo.update { it.copy(mtu = mtu.coerceIn(1280, 1500)) }
-    fun setMuxEnabled(enabled: Boolean) = settingsRepo.update { it.copy(muxEnabled = enabled) }
+    fun setRoutingMode(mode: RoutingMode) {
+        val changed = settingsRepo.settings.value.routingMode != mode
+        settingsRepo.update { it.copy(routingMode = mode) }
+        if (changed) notifyReconnectIfActive()
+    }
+    fun setDnsServer(dns: String) {
+        val valid = dns.trim().takeIf { FormatUtils.isValidIpv4Address(it) } ?: "1.1.1.1"
+        val changed = settingsRepo.settings.value.dnsServer != valid
+        settingsRepo.update { it.copy(dnsServer = valid) }
+        if (changed) notifyReconnectIfActive()
+    }
+    fun setMtu(mtu: Int) {
+        val clamped = mtu.coerceIn(1280, 1500)
+        val changed = settingsRepo.settings.value.mtu != clamped
+        settingsRepo.update { it.copy(mtu = clamped) }
+        if (changed) notifyReconnectIfActive()
+    }
+    fun setMuxEnabled(enabled: Boolean) {
+        val changed = settingsRepo.settings.value.muxEnabled != enabled
+        settingsRepo.update { it.copy(muxEnabled = enabled) }
+        if (changed) notifyReconnectIfActive()
+    }
     fun setPingTimeoutMs(ms: Int) = settingsRepo.update { it.copy(pingTimeoutMs = ms) }
     fun setAutoSortByPing(enabled: Boolean) = settingsRepo.update { it.copy(autoSortByPing = enabled) }
 }

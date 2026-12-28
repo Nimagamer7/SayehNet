@@ -64,7 +64,7 @@ class SayehVpnService : VpnService() {
                 startTunnelAsync(nodeId, nodeName, host, protocol, dns, mtu)
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startTunnelAsync(
@@ -122,14 +122,14 @@ class SayehVpnService : VpnService() {
                     hasGeoFiles = hasGeo
                 )
 
-                val primaryDns = dns.trim().takeIf { FormatUtils.isValidIpAddress(it) } ?: "1.1.1.1"
+                val primaryDns = dns.trim().takeIf { FormatUtils.isValidIpv4Address(it) } ?: "1.1.1.1"
                 val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
 
-                // Build real Android TUN interface routing ALL traffic through tun0
+                // Build real Android TUN interface routing ALL IPv4 traffic through tun0
                 val builder = Builder()
                     .setSession("SayehNet • $nodeName")
                     .setMtu(mtu)
-                    .addAddress("10.88.0.2", 30)
+                    .addAddress("10.88.0.2", 32)
                     .addRoute("0.0.0.0", 0)
                     .addDnsServer(primaryDns)
                     .addDnsServer(fallbackDns)
@@ -160,6 +160,13 @@ class SayehVpnService : VpnService() {
                 ).getOrElse { err ->
                     throw err
                 }
+                val startedGen = XrayCoreBridge.currentGeneration()
+                if (activeSessionId != sessionId) {
+                    XrayCoreBridge.stopAll(expectedGeneration = startedGen)
+                    if (tunInterface === pfd) tunInterface = null
+                    runCatching { pfd.close() }
+                    return@launch
+                }
 
                 // If Xray started as SOCKS5 inbound, wait for port 10808 then bridge TUN via hev-socks5-tunnel
                 if (!usedNativeTun) {
@@ -169,6 +176,12 @@ class SayehVpnService : VpnService() {
                     if (!XrayCoreBridge.waitForLocalPort("127.0.0.1", 10808, timeoutMs = 2500L)) {
                         error("[socks5] پورت محلی 10808 هسته Xray باز نشد")
                     }
+                    if (activeSessionId != sessionId) {
+                        XrayCoreBridge.stopAll(expectedGeneration = startedGen)
+                        if (tunInterface === pfd) tunInterface = null
+                        runCatching { pfd.close() }
+                        return@launch
+                    }
                     XrayCoreBridge.startHevTunnel(
                         context = this@SayehVpnService,
                         tunFd = pfd.fd,
@@ -177,7 +190,12 @@ class SayehVpnService : VpnService() {
                     ).getOrThrow()
                 }
 
-                if (activeSessionId != sessionId) return@launch
+                if (activeSessionId != sessionId) {
+                    XrayCoreBridge.stopAll(expectedGeneration = startedGen)
+                    if (tunInterface === pfd) tunInterface = null
+                    runCatching { pfd.close() }
+                    return@launch
+                }
 
                 val connectedSince = System.currentTimeMillis()
                 _state.value = VpnState.Connected(
@@ -226,6 +244,10 @@ class SayehVpnService : VpnService() {
         val startHevTx = startHev?.second ?: 0L
         var lastTotalRx = 0L
         var lastTotalTx = 0L
+        var lastNotifiedRx = -1L
+        var lastNotifiedTx = -1L
+        var lastNotifiedRxSpeed = -1L
+        var lastNotifiedTxSpeed = -1L
 
         telemetryJob = scope.launch {
             while (isActive && tunInterface != null && activeSessionId == sessionId) {
@@ -244,6 +266,16 @@ class SayehVpnService : VpnService() {
                 val txSpeed = (totalTx - lastTotalTx).coerceAtLeast(0L)
                 lastTotalRx = totalRx
                 lastTotalTx = totalTx
+
+                if (totalRx == lastNotifiedRx && totalTx == lastNotifiedTx &&
+                    rxSpeed == lastNotifiedRxSpeed && txSpeed == lastNotifiedTxSpeed
+                ) {
+                    continue
+                }
+                lastNotifiedRx = totalRx
+                lastNotifiedTx = totalTx
+                lastNotifiedRxSpeed = rxSpeed
+                lastNotifiedTxSpeed = txSpeed
 
                 _state.value = VpnState.Connected(
                     nodeId = nodeId,

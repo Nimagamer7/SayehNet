@@ -493,7 +493,7 @@ fun ConfigEditorDialog(
                                 publicKey = if (isSs) "" else pbk.trim(),
                                 shortId = if (isSs) "" else sid.trim(),
                                 flow = if (protocol == ProxyProtocol.VLESS) flow.trim() else "",
-                                alterId = 0,
+                                alterId = if (protocol == ProxyProtocol.VMESS) (initial?.alterId ?: 0) else 0,
                                 cipherMethod = resolvedCipher
                             )
                             onSave(entity)

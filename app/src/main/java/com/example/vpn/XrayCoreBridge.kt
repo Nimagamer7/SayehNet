@@ -100,14 +100,21 @@ object XrayCoreBridge {
         for (name in assetNames) {
             if (!existingAssets.contains(name)) continue
             val outFile = File(context.filesDir, name)
+            val tmpFile = File(context.filesDir, "$name.tmp")
             val needsCopy = !markerMatches || !outFile.exists() || outFile.length() < 10_000L
             if (needsCopy) {
                 runCatching {
                     context.assets.open(name).use { input ->
-                        outFile.outputStream().use { output -> input.copyTo(output) }
+                        tmpFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    check(tmpFile.length() >= 10_000L) { "Copied asset $name too small" }
+                    if (!tmpFile.renameTo(outFile)) {
+                        tmpFile.copyTo(outFile, overwrite = true)
+                        tmpFile.delete()
                     }
                 }.onFailure {
                     allCopied = false
+                    runCatching { tmpFile.delete() }
                     Log.w(TAG, "Failed copying asset $name: ${it.message}")
                 }
             }
@@ -286,6 +293,9 @@ object XrayCoreBridge {
                 ?: error("[hevTunnel] کلاس TProxyService پیدا نشد")
 
             val ymlFile = File(context.filesDir, "hev-tunnel.yml")
+            val logFile = File(context.filesDir, "hev-tunnel.log")
+            runCatching { logFile.writeText("") }
+            val escapedLogPath = logFile.absolutePath.replace("'", "''")
             val yaml = """
                 tunnel:
                   mtu: $mtu
@@ -299,6 +309,7 @@ object XrayCoreBridge {
                   connect-timeout: 10000
                   tcp-read-write-timeout: 300000
                   udp-read-write-timeout: 60000
+                  log-file: '$escapedLogPath'
                   log-level: warn
             """.trimIndent()
             ymlFile.writeText(yaml)
@@ -374,6 +385,15 @@ object XrayCoreBridge {
             m.isAccessible = true
             (m.invoke(null) as? Boolean) ?: false
         }.getOrDefault(false)
+    }
+
+    fun getHevLogTail(context: Context, maxLines: Int = 10): List<String> {
+        val logFile = File(context.filesDir, "hev-tunnel.log")
+        if (!logFile.exists() || logFile.length() == 0L) return emptyList()
+        return runCatching {
+            val lines = logFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }
+            lines.takeLast(maxLines).map { it.take(240) }
+        }.getOrDefault(emptyList())
     }
 
     /**
