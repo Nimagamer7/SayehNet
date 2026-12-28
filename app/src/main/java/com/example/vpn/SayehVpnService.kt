@@ -60,7 +60,7 @@ class SayehVpnService : VpnService() {
                 val host = intent.getStringExtra(EXTRA_HOST) ?: ""
                 val protocol = intent.getStringExtra(EXTRA_PROTOCOL) ?: "VLESS"
                 val dns = intent.getStringExtra(EXTRA_DNS) ?: "1.1.1.1"
-                val mtu = intent.getIntExtra(EXTRA_MTU, 1420).coerceIn(1280, 1500)
+                val mtu = 1500
                 startTunnelAsync(nodeId, nodeName, host, protocol, dns, mtu)
             }
         }

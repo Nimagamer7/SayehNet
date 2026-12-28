@@ -567,12 +567,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.update { it.copy(dnsServer = valid) }
         if (changed) notifyReconnectIfActive()
     }
-    fun setMtu(mtu: Int) {
-        val clamped = mtu.coerceIn(1280, 1500)
-        val changed = settingsRepo.settings.value.mtu != clamped
-        settingsRepo.update { it.copy(mtu = clamped) }
-        if (changed) notifyReconnectIfActive()
-    }
     fun setMuxEnabled(enabled: Boolean) {
         val changed = settingsRepo.settings.value.muxEnabled != enabled
         settingsRepo.update { it.copy(muxEnabled = enabled) }

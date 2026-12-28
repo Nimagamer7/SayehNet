@@ -382,7 +382,6 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 onDarkModeChange = viewModel::setDarkMode,
                                 onRoutingModeChange = viewModel::setRoutingMode,
                                 onDnsChange = viewModel::setDnsServer,
-                                onMtuChange = viewModel::setMtu,
                                 onMuxChange = viewModel::setMuxEnabled,
                                 onPingTimeoutChange = viewModel::setPingTimeoutMs,
                                 onAutoSortChange = viewModel::setAutoSortByPing,

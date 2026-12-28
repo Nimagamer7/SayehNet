@@ -72,7 +72,7 @@ data class AppSettings(
     val darkMode: Boolean = true,
     val routingMode: RoutingMode = RoutingMode.BYPASS_IRAN,
     val dnsServer: String = "1.1.1.1",
-    val mtu: Int = 1420,
+    val mtu: Int = 1500,
     val muxEnabled: Boolean = false,
     val pingTimeoutMs: Int = 3000,
     val autoSortByPing: Boolean = true

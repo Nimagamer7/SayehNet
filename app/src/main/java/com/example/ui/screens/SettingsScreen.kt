@@ -74,7 +74,6 @@ fun SettingsScreen(
     onDarkModeChange: (Boolean) -> Unit,
     onRoutingModeChange: (RoutingMode) -> Unit,
     onDnsChange: (String) -> Unit,
-    onMtuChange: (Int) -> Unit,
     onMuxChange: (Boolean) -> Unit,
     onPingTimeoutChange: (Int) -> Unit,
     onAutoSortChange: (Boolean) -> Unit,
@@ -176,39 +175,24 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${stringResource(R.string.mtu_label)}: ${settings.mtu}",
+                            text = stringResource(R.string.mtu_label),
                             style = MaterialTheme.typography.titleSmall
                         )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(1280, 1400, 1420, 1500).forEach { mtuVal ->
-                            FilterChip(
-                                selected = settings.mtu == mtuVal,
-                                onClick = { onMtuChange(mtuVal) },
-                                label = {
-                                    Text(
-                                        text = "$mtuVal",
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 11.sp,
-                                        maxLines = 1
-                                    )
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        Text(
+                            text = "1500 (پیش‌فرض ثابت)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
