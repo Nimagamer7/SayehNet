@@ -65,6 +65,7 @@ import com.example.ui.components.AddSubscriptionDialog
 import com.example.ui.components.ConfigEditorDialog
 import com.example.ui.components.ImportTextDialog
 import com.example.ui.components.JsonPreviewDialog
+import com.example.ui.components.SmartRouteAppsDialog
 import com.example.ui.screens.ConfigsScreen
 import com.example.ui.screens.ConnectionScreen
 import com.example.ui.screens.SettingsScreen
@@ -122,6 +123,8 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
     val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
+    val smartRouteApps by viewModel.smartRouteApps.collectAsStateWithLifecycle()
+    val isLoadingSmartRouteApps by viewModel.isLoadingSmartRouteApps.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by remember { mutableStateOf(AppTab.CONNECTION) }
@@ -129,8 +132,27 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
     var showAddSubDialog by remember { mutableStateOf(false) }
     var editorTarget by remember { mutableStateOf<ProxyConfigEntity?>(null) }
     var showEditorDialog by remember { mutableStateOf(false) }
+    var showSmartRouteDialog by remember { mutableStateOf(false) }
     var jsonPreviewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingConnectConfigId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val smartRouteBypassedCount = remember(
+        smartRouteApps,
+        uiState.settings.smartRouteAddedPackages,
+        uiState.settings.smartRouteExcludedPackages
+    ) {
+        smartRouteApps.count { item ->
+            val added = item.packageName in uiState.settings.smartRouteAddedPackages
+            val excluded = item.packageName in uiState.settings.smartRouteExcludedPackages
+            (item.isAutoDetectedIran && !excluded) || added
+        }
+    }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab == AppTab.SETTINGS && smartRouteApps.isEmpty()) {
+            viewModel.loadSmartRouteApps(context)
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { msg ->
@@ -379,8 +401,14 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                             AppTab.SETTINGS -> SettingsScreen(
                                 settings = uiState.settings,
                                 totalConfigs = uiState.configs.size,
+                                smartRouteBypassedCount = smartRouteBypassedCount,
                                 onDarkModeChange = viewModel::setDarkMode,
                                 onRoutingModeChange = viewModel::setRoutingMode,
+                                onSmartRouteEnabledChange = viewModel::setSmartRouteEnabled,
+                                onManageSmartRouteApps = {
+                                    viewModel.loadSmartRouteApps(context)
+                                    showSmartRouteDialog = true
+                                },
                                 onDnsChange = viewModel::setDnsServer,
                                 onMuxChange = viewModel::setMuxEnabled,
                                 onPingTimeoutChange = viewModel::setPingTimeoutMs,
@@ -427,6 +455,17 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
             },
             onShare = { FormatUtils.shareText(context, title, json) },
             onDismiss = { jsonPreviewTarget = null }
+        )
+    }
+
+    if (showSmartRouteDialog) {
+        SmartRouteAppsDialog(
+            apps = smartRouteApps,
+            isLoading = isLoadingSmartRouteApps,
+            settings = uiState.settings,
+            onToggleApp = viewModel::toggleSmartRouteApp,
+            onResetOverrides = viewModel::resetSmartRouteOverrides,
+            onDismiss = { showSmartRouteDialog = false }
         )
     }
 

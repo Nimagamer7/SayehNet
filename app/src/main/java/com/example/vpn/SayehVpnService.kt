@@ -138,6 +138,19 @@ class SayehVpnService : VpnService() {
                 // Prevent Xray-core's own outbound sockets from looping into tun0
                 runCatching { builder.addDisallowedApplication(packageName) }
 
+                // Smart Route: bypass detected Iranian apps (+ manual overrides) directly outside tun0
+                var smartRouteCount = 0
+                if (settings.smartRouteEnabled) {
+                    val bypassedPackages = SmartRouteDetector.getBypassedPackageNames(this@SayehVpnService, settings)
+                    for (pkg in bypassedPackages) {
+                        runCatching {
+                            builder.addDisallowedApplication(pkg)
+                            smartRouteCount++
+                        }
+                    }
+                }
+                lastSmartRouteCount = smartRouteCount
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     builder.setMetered(false)
                 }
@@ -434,6 +447,10 @@ class SayehVpnService : VpnService() {
 
         private const val CHANNEL_ID = "sayehnet_vpn_channel"
         private const val NOTIFICATION_ID = 4201
+
+        @Volatile
+        var lastSmartRouteCount: Int = 0
+            private set
 
         private val _state = MutableStateFlow<VpnState>(VpnState.Disconnected)
         val state: StateFlow<VpnState> = _state.asStateFlow()

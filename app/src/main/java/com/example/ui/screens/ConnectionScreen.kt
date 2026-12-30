@@ -209,7 +209,11 @@ fun ConnectionScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = uiState.settings.routingMode.labelFa,
+                                text = if (uiState.settings.smartRouteEnabled) {
+                                    "${uiState.settings.routingMode.labelFa} • Smart Route"
+                                } else {
+                                    uiState.settings.routingMode.labelFa
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

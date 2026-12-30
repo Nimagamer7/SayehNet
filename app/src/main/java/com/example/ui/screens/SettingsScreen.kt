@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Dns
@@ -71,8 +72,11 @@ import com.example.vpn.XrayCoreBridge
 fun SettingsScreen(
     settings: AppSettings,
     totalConfigs: Int,
+    smartRouteBypassedCount: Int,
     onDarkModeChange: (Boolean) -> Unit,
     onRoutingModeChange: (RoutingMode) -> Unit,
+    onSmartRouteEnabledChange: (Boolean) -> Unit,
+    onManageSmartRouteApps: () -> Unit,
     onDnsChange: (String) -> Unit,
     onMuxChange: (Boolean) -> Unit,
     onPingTimeoutChange: (Int) -> Unit,
@@ -162,6 +166,31 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                SwitchRow(
+                    icon = Icons.Rounded.AltRoute,
+                    title = stringResource(R.string.smart_route_title),
+                    subtitle = stringResource(R.string.smart_route_desc),
+                    checked = settings.smartRouteEnabled,
+                    onCheckedChange = onSmartRouteEnabledChange,
+                    testTag = "smart_route_switch"
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                ActionRow(
+                    icon = Icons.Rounded.Apps,
+                    title = stringResource(R.string.smart_route_manage_title),
+                    subtitle = if (smartRouteBypassedCount > 0) {
+                        "$smartRouteBypassedCount برنامه ایرانی/منتخب بدون VPN باز می‌شوند"
+                    } else {
+                        stringResource(R.string.smart_route_manage_action)
+                    },
+                    onClick = onManageSmartRouteApps,
+                    testTag = "smart_route_manage_row"
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

@@ -75,5 +75,8 @@ data class AppSettings(
     val mtu: Int = 1500,
     val muxEnabled: Boolean = false,
     val pingTimeoutMs: Int = 3000,
-    val autoSortByPing: Boolean = true
+    val autoSortByPing: Boolean = true,
+    val smartRouteEnabled: Boolean = true,
+    val smartRouteAddedPackages: Set<String> = emptySet(),
+    val smartRouteExcludedPackages: Set<String> = emptySet()
 )
