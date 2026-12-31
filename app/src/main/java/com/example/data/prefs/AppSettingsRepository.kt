@@ -2,6 +2,7 @@ package com.example.data.prefs
 
 import android.content.Context
 import com.example.data.model.AppSettings
+import com.example.data.model.PingMode
 import com.example.data.model.RoutingMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ class AppSettingsRepository(context: Context) {
             dnsServer = prefs.getString(KEY_DNS_SERVER, "1.1.1.1") ?: "1.1.1.1",
             mtu = DEFAULT_MTU,
             muxEnabled = prefs.getBoolean(KEY_MUX_ENABLED, false),
+            pingMode = PingMode.fromKey(prefs.getString(KEY_PING_MODE, PingMode.REAL_DELAY.key)),
             pingTimeoutMs = prefs.getInt(KEY_PING_TIMEOUT, 3000),
             autoSortByPing = prefs.getBoolean(KEY_AUTO_SORT, true),
             smartRouteEnabled = prefs.getBoolean(KEY_SMART_ROUTE_ENABLED, true)
@@ -34,6 +36,7 @@ class AppSettingsRepository(context: Context) {
             .putString(KEY_DNS_SERVER, next.dnsServer)
             .putInt(KEY_MTU, DEFAULT_MTU)
             .putBoolean(KEY_MUX_ENABLED, next.muxEnabled)
+            .putString(KEY_PING_MODE, next.pingMode.key)
             .putInt(KEY_PING_TIMEOUT, next.pingTimeoutMs)
             .putBoolean(KEY_AUTO_SORT, next.autoSortByPing)
             .putBoolean(KEY_SMART_ROUTE_ENABLED, next.smartRouteEnabled)
@@ -49,6 +52,7 @@ class AppSettingsRepository(context: Context) {
         private const val KEY_DNS_SERVER = "dns_server"
         private const val KEY_MTU = "mtu"
         private const val KEY_MUX_ENABLED = "mux_enabled"
+        private const val KEY_PING_MODE = "ping_mode"
         private const val KEY_PING_TIMEOUT = "ping_timeout"
         private const val KEY_AUTO_SORT = "auto_sort"
         private const val KEY_SMART_ROUTE_ENABLED = "smart_route_enabled"

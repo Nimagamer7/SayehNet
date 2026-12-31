@@ -27,6 +27,15 @@ enum class RoutingMode(val labelFa: String, val key: String) {
     }
 }
 
+enum class PingMode(val labelFa: String, val key: String) {
+    REAL_DELAY("Real Delay", "real_delay"),
+    TCP("TCP", "tcp");
+
+    companion object {
+        fun fromKey(key: String?): PingMode = entries.find { it.key == key } ?: REAL_DELAY
+    }
+}
+
 enum class SortOption(val labelFa: String) {
     PING("کمترین پینگ"),
     NAME("نام"),
@@ -74,6 +83,7 @@ data class AppSettings(
     val dnsServer: String = "1.1.1.1",
     val mtu: Int = 1500,
     val muxEnabled: Boolean = false,
+    val pingMode: PingMode = PingMode.REAL_DELAY,
     val pingTimeoutMs: Int = 3000,
     val autoSortByPing: Boolean = true,
     val smartRouteEnabled: Boolean = true

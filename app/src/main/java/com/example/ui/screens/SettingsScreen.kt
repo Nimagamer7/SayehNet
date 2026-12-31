@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.AppSettings
+import com.example.data.model.PingMode
 import com.example.data.model.RoutingMode
 import com.example.ui.components.LtrMonoText
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onSmartRouteEnabledChange: (Boolean) -> Unit,
     onDnsChange: (String) -> Unit,
     onMuxChange: (Boolean) -> Unit,
+    onPingModeChange: (PingMode) -> Unit,
     onPingTimeoutChange: (Int) -> Unit,
     onAutoSortChange: (Boolean) -> Unit,
     onExportAll: () -> Unit,
@@ -234,7 +236,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = stringResource(R.string.ping_timeout_label),
+                            text = "روش تست پینگ",
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
@@ -242,13 +244,45 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(2000 to "2s", 3000 to "3s", 5000 to "5s").forEach { (ms, label) ->
+                        PingMode.entries.forEach { mode ->
                             FilterChip(
-                                selected = settings.pingTimeoutMs == ms,
-                                onClick = { onPingTimeoutChange(ms) },
-                                label = { Text(label, fontFamily = JetBrainsMonoFamily) },
-                                modifier = Modifier.weight(1f)
+                                selected = settings.pingMode == mode,
+                                onClick = { onPingModeChange(mode) },
+                                label = {
+                                    Text(
+                                        text = mode.labelFa,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        maxLines = 1
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("ping_mode_${mode.key}")
                             )
+                        }
+                    }
+                    Text(
+                        text = if (settings.pingMode == PingMode.REAL_DELAY) {
+                            "بررسی واقعی اتصال از طریق generate_204 با تایم‌اوت خودکار هسته Xray"
+                        } else {
+                            "تست سریع اتصال TCP به آدرس و پورت سرور"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (settings.pingMode == PingMode.TCP) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(2000 to "2s", 3000 to "3s", 5000 to "5s").forEach { (ms, label) ->
+                                FilterChip(
+                                    selected = settings.pingTimeoutMs == ms,
+                                    onClick = { onPingTimeoutChange(ms) },
+                                    label = { Text(label, fontFamily = JetBrainsMonoFamily) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -325,7 +359,7 @@ fun SettingsScreen(
                             maxLines = 2
                         )
                         Text(
-                            text = "پشتیبانی کامل از لینک‌ها و فایل‌های VLESS، VMess، Trojan، Shadowsocks و JSON استاندارد Xray (شامل XHTTP و HTTPUpgrade). تست پینگ به‌صورت اتصال واقعی TCP انجام می‌شود.",
+                            text = "پشتیبانی کامل از لینک‌ها و فایل‌های VLESS، VMess، Trojan، Shadowsocks و JSON استاندارد Xray (شامل XHTTP و HTTPUpgrade). تست پینگ در دو حالت Real Delay واقعی (هسته Xray) و TCP در دسترس است.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

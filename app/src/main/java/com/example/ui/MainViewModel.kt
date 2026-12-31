@@ -9,6 +9,7 @@ import com.example.data.db.ProxyConfigEntity
 import com.example.data.db.SubscriptionEntity
 import com.example.data.model.AppSettings
 import com.example.data.model.ConfigFilter
+import com.example.data.model.PingMode
 import com.example.data.model.RoutingMode
 import com.example.data.model.SortOption
 import com.example.data.model.VpnState
@@ -290,13 +291,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pingSingle(config: ProxyConfigEntity) {
         if (_testingNodeIds.value.contains(config.id)) return
+        val settings = settingsRepo.settings.value
+        val mode = settings.pingMode
+        if (mode == PingMode.REAL_DELAY && !com.example.vpn.XrayCoreBridge.isXrayCoreBundled()) {
+            _snackbarEvents.tryEmit("برای تست Real Delay هسته Xray نصب نیست؛ می‌توانید حالت TCP را انتخاب کنید")
+            return
+        }
         viewModelScope.launch {
             _testingNodeIds.update { it + config.id }
             try {
-                val timeout = settingsRepo.settings.value.pingTimeoutMs
-                val ms = LatencyTester.tcpPing(config.address, config.port, timeout)
+                val ms = when (mode) {
+                    PingMode.REAL_DELAY -> {
+                        val isActive = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId == config.id
+                        LatencyTester.realDelayPing(
+                            context = getApplication(),
+                            config = config,
+                            settings = settings,
+                            isActiveConnectedNode = isActive
+                        )
+                    }
+                    PingMode.TCP -> {
+                        LatencyTester.tcpPing(config.address, config.port, settings.pingTimeoutMs)
+                    }
+                }
                 repo.updateLatency(config.id, ms)
-                val msg = if (ms >= 0) "پینگ ${config.remark}: ${ms} ms" else "${config.remark}: تایم‌اوت"
+                val msg = if (ms >= 0) {
+                    if (mode == PingMode.REAL_DELAY) "پینگ واقعی ${config.remark}: ${ms} ms"
+                    else "پینگ TCP ${config.remark}: ${ms} ms"
+                } else {
+                    "${config.remark}: تایم‌اوت (${mode.labelFa})"
+                }
                 _snackbarEvents.emit(msg)
             } finally {
                 _testingNodeIds.update { it - config.id }
@@ -306,6 +330,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pingAll() {
         if (_isBatchTesting.value) return
+        val settings = settingsRepo.settings.value
+        val mode = settings.pingMode
+        if (mode == PingMode.REAL_DELAY && !com.example.vpn.XrayCoreBridge.isXrayCoreBundled()) {
+            _snackbarEvents.tryEmit("برای تست Real Delay هسته Xray نصب نیست؛ می‌توانید حالت TCP را انتخاب کنید")
+            return
+        }
         viewModelScope.launch {
             val all = repo.getAllConfigsOnce()
             if (all.isEmpty()) {
@@ -314,15 +344,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _isBatchTesting.value = true
             _testingNodeIds.value = all.map { it.id }.toSet()
-            val timeout = settingsRepo.settings.value.pingTimeoutMs
-            val semaphore = Semaphore(8)
+            val activeNodeId = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId
+            val semaphore = Semaphore(if (mode == PingMode.REAL_DELAY) 4 else 8)
             val reachable = AtomicInteger(0)
 
             try {
                 all.map { cfg ->
                     async {
                         semaphore.withPermit {
-                            val ms = LatencyTester.tcpPing(cfg.address, cfg.port, timeout)
+                            val ms = when (mode) {
+                                PingMode.REAL_DELAY -> LatencyTester.realDelayPing(
+                                    context = getApplication(),
+                                    config = cfg,
+                                    settings = settings,
+                                    isActiveConnectedNode = (activeNodeId == cfg.id)
+                                )
+                                PingMode.TCP -> LatencyTester.tcpPing(cfg.address, cfg.port, settings.pingTimeoutMs)
+                            }
                             repo.updateLatency(cfg.id, ms)
                             if (ms >= 0) reachable.incrementAndGet()
                             _testingNodeIds.update { it - cfg.id }
@@ -336,7 +374,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (settingsRepo.settings.value.autoSortByPing) {
                 _sortOption.value = SortOption.PING
             }
-            _snackbarEvents.emit("تست پینگ تمام شد: ${reachable.get()} از ${all.size} سرور در دسترس")
+            val modeName = if (mode == PingMode.REAL_DELAY) "Real Delay" else "TCP"
+            _snackbarEvents.emit("تست $modeName تمام شد: ${reachable.get()} از ${all.size} سرور در دسترس")
         }
     }
 
@@ -573,6 +612,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.update { it.copy(muxEnabled = enabled) }
         if (changed) notifyReconnectIfActive()
     }
+    fun setPingMode(mode: PingMode) = settingsRepo.update { it.copy(pingMode = mode) }
     fun setPingTimeoutMs(ms: Int) = settingsRepo.update { it.copy(pingTimeoutMs = ms) }
     fun setAutoSortByPing(enabled: Boolean) = settingsRepo.update { it.copy(autoSortByPing = enabled) }
 

@@ -124,6 +124,38 @@ object V2RayJsonBuilder {
         return root.toString(2)
     }
 
+    /**
+     * Builds a lightweight standalone Xray config for `Libv2ray.measureOutboundDelay`.
+     * Uses empty inbounds so it never collides with ports 10808/10809 and can run in parallel.
+     */
+    fun buildDelayTestJson(
+        config: ProxyConfigEntity,
+        settings: AppSettings
+    ): String {
+        val root = JSONObject()
+        root.put("log", JSONObject().put("loglevel", "none"))
+
+        val primaryDns = settings.dnsServer.trim().takeIf { FormatUtils.isValidIpv4Address(it) } ?: "1.1.1.1"
+        val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
+        root.put("dns", JSONObject().apply {
+            put("queryStrategy", "UseIPv4")
+            put("servers", JSONArray().apply {
+                put(primaryDns)
+                put(fallbackDns)
+            })
+        })
+
+        root.put("inbounds", JSONArray())
+        root.put("outbounds", JSONArray().apply {
+            put(buildProxyOutbound(config, settings))
+        })
+        root.put("routing", JSONObject().apply {
+            put("domainStrategy", "AsIs")
+            put("rules", JSONArray())
+        })
+        return root.toString()
+    }
+
     private fun buildProxyOutbound(config: ProxyConfigEntity, settings: AppSettings): JSONObject {
         val proto = ProxyProtocol.fromString(config.protocol)
         val outbound = JSONObject()

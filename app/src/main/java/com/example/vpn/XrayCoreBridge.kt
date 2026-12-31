@@ -153,17 +153,7 @@ object XrayCoreBridge {
                 error(describeError("loadCallback", t))
             }
 
-            if (!coreInitialized) {
-                try {
-                    val initMethod = libClass.methods.firstOrNull { it.name == "initCoreEnv" && it.parameterCount == 2 }
-                    if (initMethod != null) {
-                        initMethod.invoke(null, context.filesDir.absolutePath, "")
-                    }
-                    coreInitialized = true
-                } catch (t: Throwable) {
-                    Log.w(TAG, describeError("initCoreEnv", t))
-                }
-            }
+            ensureCoreEnv(context, libClass)
 
             val callbackProxy = Proxy.newProxyInstance(
                 callbackClass.classLoader,
@@ -427,6 +417,67 @@ object XrayCoreBridge {
             false to "${root.javaClass.simpleName}: ${root.message ?: "unknown"}"
         } finally {
             runCatching { conn?.disconnect() }
+        }
+    }
+
+    const val DEFAULT_DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
+
+    @Synchronized
+    private fun ensureCoreEnv(context: Context, libClass: Class<*>) {
+        if (coreInitialized) return
+        try {
+            val initMethod = libClass.methods.firstOrNull {
+                it.name == "initCoreEnv" && it.parameterCount == 2
+            }
+            if (initMethod != null) {
+                initMethod.invoke(null, context.filesDir.absolutePath, "")
+            }
+            coreInitialized = true
+        } catch (t: Throwable) {
+            Log.w(TAG, describeError("initCoreEnv", t))
+        }
+    }
+
+    /**
+     * Measures Real Delay (HTTP RTT through the currently running Xray instance).
+     * Returns latency in ms, -1 if the probe failed/timed out, or null if unsupported/not running.
+     */
+    fun measureActiveDelay(testUrl: String = DEFAULT_DELAY_TEST_URL): Int? {
+        val controller = coreController ?: return null
+        if (!isXrayAlive()) return null
+        val method = controller.javaClass.methods.firstOrNull {
+            it.name.equals("measureDelay", ignoreCase = true) && it.parameterCount == 1
+        } ?: return null
+        return try {
+            val raw = (method.invoke(controller, testUrl) as? Number)?.toLong() ?: -1L
+            if (raw > 0L) raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
+        } catch (t: Throwable) {
+            Log.w(TAG, describeError("measureDelay", t))
+            -1
+        }
+    }
+
+    /**
+     * Measures Real Delay for any standalone outbound config via `Libv2ray.measureOutboundDelay`.
+     * Runs without holding the XrayCoreBridge monitor so multiple configs can be probed concurrently.
+     * Returns latency in ms, or -1 on timeout/failure/missing core.
+     */
+    fun measureOutboundDelay(
+        context: Context,
+        configJson: String,
+        testUrl: String = DEFAULT_DELAY_TEST_URL
+    ): Int {
+        return try {
+            val libClass = Class.forName("libv2ray.Libv2ray")
+            ensureCoreEnv(context, libClass)
+            val method = libClass.methods.firstOrNull {
+                it.name.equals("measureOutboundDelay", ignoreCase = true) && it.parameterCount == 2
+            } ?: return -1
+            val raw = (method.invoke(null, configJson, testUrl) as? Number)?.toLong() ?: -1L
+            if (raw > 0L) raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
+        } catch (t: Throwable) {
+            Log.w(TAG, describeError("measureOutboundDelay", t))
+            -1
         }
     }
 

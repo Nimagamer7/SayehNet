@@ -127,7 +127,7 @@ fun ConfigsScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "${uiState.configs.size} سرور ذخیره‌شده",
+                        text = "${uiState.configs.size} سرور • ${uiState.settings.pingMode.labelFa}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

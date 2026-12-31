@@ -384,6 +384,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 onSmartRouteEnabledChange = viewModel::setSmartRouteEnabled,
                                 onDnsChange = viewModel::setDnsServer,
                                 onMuxChange = viewModel::setMuxEnabled,
+                                onPingModeChange = viewModel::setPingMode,
                                 onPingTimeoutChange = viewModel::setPingTimeoutMs,
                                 onAutoSortChange = viewModel::setAutoSortByPing,
                                 onExportAll = { viewModel.exportAllBase64(context) },
