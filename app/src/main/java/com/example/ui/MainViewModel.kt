@@ -300,18 +300,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _testingNodeIds.update { it + config.id }
             try {
-                val ms = when (mode) {
+                val (ms, errorDetail) = when (mode) {
                     PingMode.REAL_DELAY -> {
                         val isActive = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId == config.id
-                        LatencyTester.realDelayPing(
+                        val res = LatencyTester.realDelayPing(
                             context = getApplication(),
                             config = config,
                             settings = settings,
                             isActiveConnectedNode = isActive
                         )
+                        res.latencyMs to res.error
                     }
                     PingMode.TCP -> {
-                        LatencyTester.tcpPing(config.address, config.port)
+                        LatencyTester.tcpPing(config.address, config.port) to null
                     }
                 }
                 repo.updateLatency(config.id, ms)
@@ -319,7 +320,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (mode == PingMode.REAL_DELAY) "پینگ واقعی ${config.remark}: ${ms} ms"
                     else "پینگ TCP ${config.remark}: ${ms} ms"
                 } else {
-                    "${config.remark}: تایم‌اوت (${mode.labelFa})"
+                    val detail = errorDetail?.take(120)?.takeIf { it.isNotBlank() }
+                    if (detail != null) "${config.remark}: خطا — $detail"
+                    else "${config.remark}: تایم‌اوت (${mode.labelFa})"
                 }
                 _snackbarEvents.emit(msg)
             } finally {
@@ -345,20 +348,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isBatchTesting.value = true
             _testingNodeIds.value = all.map { it.id }.toSet()
             val activeNodeId = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId
-            val semaphore = Semaphore(if (mode == PingMode.REAL_DELAY) 4 else 8)
+            val semaphore = Semaphore(if (mode == PingMode.REAL_DELAY) 3 else 8)
             val reachable = AtomicInteger(0)
+            val firstError = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
             try {
                 all.map { cfg ->
                     async {
                         semaphore.withPermit {
                             val ms = when (mode) {
-                                PingMode.REAL_DELAY -> LatencyTester.realDelayPing(
-                                    context = getApplication(),
-                                    config = cfg,
-                                    settings = settings,
-                                    isActiveConnectedNode = (activeNodeId == cfg.id)
-                                )
+                                PingMode.REAL_DELAY -> {
+                                    val res = LatencyTester.realDelayPing(
+                                        context = getApplication(),
+                                        config = cfg,
+                                        settings = settings,
+                                        isActiveConnectedNode = (activeNodeId == cfg.id)
+                                    )
+                                    if (res.latencyMs < 0 && !res.error.isNullOrBlank()) {
+                                        firstError.compareAndSet(null, res.error)
+                                    }
+                                    res.latencyMs
+                                }
                                 PingMode.TCP -> LatencyTester.tcpPing(cfg.address, cfg.port)
                             }
                             repo.updateLatency(cfg.id, ms)
@@ -375,7 +385,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _sortOption.value = SortOption.PING
             }
             val modeName = if (mode == PingMode.REAL_DELAY) "Real Delay" else "TCP"
-            _snackbarEvents.emit("تست $modeName تمام شد: ${reachable.get()} از ${all.size} سرور در دسترس")
+            val sampleErr = firstError.get()?.take(100)
+            if (reachable.get() == 0 && !sampleErr.isNullOrBlank()) {
+                _snackbarEvents.emit("تست $modeName ناموفق (0 از ${all.size}) — $sampleErr")
+            } else {
+                _snackbarEvents.emit("تست $modeName تمام شد: ${reachable.get()} از ${all.size} سرور در دسترس")
+            }
         }
     }
 

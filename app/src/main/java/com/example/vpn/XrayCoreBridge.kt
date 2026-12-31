@@ -422,14 +422,20 @@ object XrayCoreBridge {
 
     const val DEFAULT_DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
 
+    data class DelayTestResult(
+        val latencyMs: Int,
+        val error: String? = null
+    )
+
     @Synchronized
     private fun ensureCoreEnv(context: Context, libClass: Class<*>) {
         if (coreInitialized) return
         try {
-            val initMethod = libClass.methods.firstOrNull {
-                it.name == "initCoreEnv" && it.parameterCount == 2
+            val initMethod = (libClass.methods + libClass.declaredMethods).firstOrNull {
+                it.name.equals("initCoreEnv", ignoreCase = true) && it.parameterCount == 2
             }
             if (initMethod != null) {
+                initMethod.isAccessible = true
                 initMethod.invoke(null, context.filesDir.absolutePath, "")
             }
             coreInitialized = true
@@ -440,44 +446,72 @@ object XrayCoreBridge {
 
     /**
      * Measures Real Delay (HTTP RTT through the currently running Xray instance).
-     * Returns latency in ms, -1 if the probe failed/timed out, or null if unsupported/not running.
+     * Returns null only when controller/core/method is unavailable so callers can fall back.
      */
-    fun measureActiveDelay(testUrl: String = DEFAULT_DELAY_TEST_URL): Int? {
+    fun measureActiveDelay(testUrl: String = DEFAULT_DELAY_TEST_URL): DelayTestResult? {
         val controller = coreController ?: return null
         if (!isXrayAlive()) return null
-        val method = controller.javaClass.methods.firstOrNull {
+        val method = (controller.javaClass.methods + controller.javaClass.declaredMethods).firstOrNull {
             it.name.equals("measureDelay", ignoreCase = true) && it.parameterCount == 1
         } ?: return null
         return try {
+            method.isAccessible = true
             val raw = (method.invoke(controller, testUrl) as? Number)?.toLong() ?: -1L
-            if (raw > 0L) raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
+            if (raw > 0L) {
+                DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            } else {
+                DelayTestResult(-1, "measureDelay returned $raw")
+            }
         } catch (t: Throwable) {
-            Log.w(TAG, describeError("measureDelay", t))
-            -1
+            val msg = describeError("measureDelay", t)
+            Log.w(TAG, msg)
+            recordLog("RealDelay active: $msg")
+            DelayTestResult(-1, msg)
         }
     }
 
     /**
      * Measures Real Delay for any standalone outbound config via `Libv2ray.measureOutboundDelay`.
      * Runs without holding the XrayCoreBridge monitor so multiple configs can be probed concurrently.
-     * Returns latency in ms, or -1 on timeout/failure/missing core.
      */
     fun measureOutboundDelay(
         context: Context,
         configJson: String,
         testUrl: String = DEFAULT_DELAY_TEST_URL
-    ): Int {
+    ): DelayTestResult {
         return try {
             val libClass = Class.forName("libv2ray.Libv2ray")
             ensureCoreEnv(context, libClass)
-            val method = libClass.methods.firstOrNull {
+            val method = (libClass.methods + libClass.declaredMethods).firstOrNull {
                 it.name.equals("measureOutboundDelay", ignoreCase = true) && it.parameterCount == 2
-            } ?: return -1
+            }
+            if (method == null) {
+                val available = (libClass.methods + libClass.declaredMethods)
+                    .filter {
+                        it.name.contains("measure", ignoreCase = true) ||
+                            it.name.contains("delay", ignoreCase = true)
+                    }
+                    .map { "${it.name}(${it.parameterCount})" }
+                    .distinct()
+                    .joinToString()
+                val msg = "measureOutboundDelay not found (available: $available)"
+                recordLog("RealDelay: $msg")
+                return DelayTestResult(-1, msg)
+            }
+            method.isAccessible = true
             val raw = (method.invoke(null, configJson, testUrl) as? Number)?.toLong() ?: -1L
-            if (raw > 0L) raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else -1
+            if (raw > 0L) {
+                DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            } else {
+                val msg = "measureOutboundDelay returned $raw"
+                recordLog("RealDelay: $msg")
+                DelayTestResult(-1, msg)
+            }
         } catch (t: Throwable) {
-            Log.w(TAG, describeError("measureOutboundDelay", t))
-            -1
+            val msg = describeError("measureOutboundDelay", t)
+            Log.w(TAG, msg)
+            recordLog("RealDelay: $msg")
+            DelayTestResult(-1, msg)
         }
     }
 

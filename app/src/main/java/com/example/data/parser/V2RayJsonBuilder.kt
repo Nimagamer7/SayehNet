@@ -126,32 +126,49 @@ object V2RayJsonBuilder {
 
     /**
      * Builds a lightweight standalone Xray config for `Libv2ray.measureOutboundDelay`.
-     * Uses empty inbounds so it never collides with ports 10808/10809 and can run in parallel.
+     * - Uses empty inbounds so it never collides with ports 10808/10809 and runs safely in parallel.
+     * - Forces mux off (matching v2rayNG) so a single probe never stalls on mux framing.
+     * - When [resolvedAddress] is an IP, preserves the original domain in SNI/Host and omits `dns`
+     *   so Xray never hangs on ISP-blocked UDP 1.1.1.1/8.8.8.8 DNS queries.
      */
     fun buildDelayTestJson(
         config: ProxyConfigEntity,
-        settings: AppSettings
+        settings: AppSettings,
+        resolvedAddress: String? = null
     ): String {
-        val root = JSONObject()
-        root.put("log", JSONObject().put("loglevel", "none"))
+        val origAddr = config.address.trim()
+        val effectiveConfig = if (
+            !resolvedAddress.isNullOrBlank() &&
+            !FormatUtils.isValidIpAddress(origAddr)
+        ) {
+            config.copy(
+                address = resolvedAddress.trim(),
+                sni = config.sni.ifBlank { config.host.ifBlank { origAddr } },
+                host = config.host.ifBlank { origAddr }
+            )
+        } else {
+            config
+        }
 
-        val primaryDns = settings.dnsServer.trim().takeIf { FormatUtils.isValidIpv4Address(it) } ?: "1.1.1.1"
-        val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
-        root.put("dns", JSONObject().apply {
-            put("queryStrategy", "UseIPv4")
-            put("servers", JSONArray().apply {
-                put(primaryDns)
-                put(fallbackDns)
+        val root = JSONObject()
+        root.put("log", JSONObject().put("loglevel", "warning"))
+
+        // Only attach fallback DNS if the outbound still uses a domain name.
+        if (!FormatUtils.isValidIpAddress(effectiveConfig.address)) {
+            val primaryDns = settings.dnsServer.trim().takeIf { FormatUtils.isValidIpv4Address(it) } ?: "1.1.1.1"
+            val fallbackDns = if (primaryDns == "8.8.8.8") "1.1.1.1" else "8.8.8.8"
+            root.put("dns", JSONObject().apply {
+                put("queryStrategy", "UseIPv4")
+                put("servers", JSONArray().apply {
+                    put(primaryDns)
+                    put(fallbackDns)
+                })
             })
-        })
+        }
 
         root.put("inbounds", JSONArray())
         root.put("outbounds", JSONArray().apply {
-            put(buildProxyOutbound(config, settings))
-        })
-        root.put("routing", JSONObject().apply {
-            put("domainStrategy", "AsIs")
-            put("rules", JSONArray())
+            put(buildProxyOutbound(effectiveConfig, settings.copy(muxEnabled = false)))
         })
         return root.toString()
     }
@@ -218,6 +235,7 @@ object V2RayJsonBuilder {
         val stream = JSONObject()
         val rawNet = config.network.ifBlank { "tcp" }.lowercase()
         val net = when (rawNet) {
+            "raw" -> "tcp"
             "splithttp" -> "xhttp"
             "h2" -> "http"
             else -> rawNet
