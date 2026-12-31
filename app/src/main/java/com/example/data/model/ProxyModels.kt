@@ -23,7 +23,7 @@ enum class RoutingMode(val labelFa: String, val key: String) {
     BYPASS_IRAN("بایپس ایران و LAN", "bypass_iran");
 
     companion object {
-        fun fromKey(key: String?): RoutingMode = entries.find { it.key == key } ?: BYPASS_IRAN
+        fun fromKey(key: String?): RoutingMode = entries.find { it.key == key } ?: GLOBAL
     }
 }
 
@@ -70,13 +70,11 @@ sealed class VpnState {
 
 data class AppSettings(
     val darkMode: Boolean = true,
-    val routingMode: RoutingMode = RoutingMode.BYPASS_IRAN,
+    val routingMode: RoutingMode = RoutingMode.GLOBAL,
     val dnsServer: String = "1.1.1.1",
     val mtu: Int = 1500,
     val muxEnabled: Boolean = false,
     val pingTimeoutMs: Int = 3000,
     val autoSortByPing: Boolean = true,
-    val smartRouteEnabled: Boolean = true,
-    val smartRouteAddedPackages: Set<String> = emptySet(),
-    val smartRouteExcludedPackages: Set<String> = emptySet()
+    val smartRouteEnabled: Boolean = true
 )

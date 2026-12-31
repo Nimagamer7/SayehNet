@@ -17,12 +17,8 @@ import com.example.data.parser.ConfigParser
 import com.example.data.parser.V2RayJsonBuilder
 import com.example.util.FormatUtils
 import com.example.vpn.SayehVpnService
-import com.example.vpn.SmartRouteAppItem
-import com.example.vpn.SmartRouteDetector
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -77,12 +73,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _diagnosticReport = MutableStateFlow<String?>(null)
     val diagnosticReport: StateFlow<String?> = _diagnosticReport.asStateFlow()
-
-    private val _smartRouteApps = MutableStateFlow<List<SmartRouteAppItem>>(emptyList())
-    val smartRouteApps: StateFlow<List<SmartRouteAppItem>> = _smartRouteApps.asStateFlow()
-
-    private val _isLoadingSmartRouteApps = MutableStateFlow(false)
-    val isLoadingSmartRouteApps: StateFlow<Boolean> = _isLoadingSmartRouteApps.asStateFlow()
 
     val uiState: StateFlow<MainUiState> = combine(
         repo.configs,
@@ -586,65 +576,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setPingTimeoutMs(ms: Int) = settingsRepo.update { it.copy(pingTimeoutMs = ms) }
     fun setAutoSortByPing(enabled: Boolean) = settingsRepo.update { it.copy(autoSortByPing = enabled) }
 
-    fun loadSmartRouteApps(context: Context) {
-        if (_isLoadingSmartRouteApps.value) return
-        viewModelScope.launch {
-            _isLoadingSmartRouteApps.value = true
-            try {
-                val appContext = context.applicationContext
-                val apps = withContext(Dispatchers.IO) {
-                    SmartRouteDetector.loadLaunchableApps(appContext)
-                }
-                _smartRouteApps.value = apps
-            } finally {
-                _isLoadingSmartRouteApps.value = false
-            }
-        }
-    }
-
     fun setSmartRouteEnabled(enabled: Boolean) {
         val changed = settingsRepo.settings.value.smartRouteEnabled != enabled
         settingsRepo.update { it.copy(smartRouteEnabled = enabled) }
         if (changed) notifyReconnectIfActive()
-    }
-
-    fun toggleSmartRouteApp(item: SmartRouteAppItem, bypass: Boolean) {
-        settingsRepo.update { current ->
-            val added = current.smartRouteAddedPackages.toMutableSet()
-            val excluded = current.smartRouteExcludedPackages.toMutableSet()
-            if (item.isAutoDetectedIran) {
-                if (bypass) {
-                    excluded.remove(item.packageName)
-                    added.remove(item.packageName)
-                } else {
-                    excluded.add(item.packageName)
-                    added.remove(item.packageName)
-                }
-            } else {
-                if (bypass) {
-                    added.add(item.packageName)
-                    excluded.remove(item.packageName)
-                } else {
-                    added.remove(item.packageName)
-                    excluded.remove(item.packageName)
-                }
-            }
-            current.copy(
-                smartRouteAddedPackages = added,
-                smartRouteExcludedPackages = excluded
-            )
-        }
-        notifyReconnectIfActive()
-    }
-
-    fun resetSmartRouteOverrides() {
-        settingsRepo.update {
-            it.copy(
-                smartRouteAddedPackages = emptySet(),
-                smartRouteExcludedPackages = emptySet()
-            )
-        }
-        _snackbarEvents.tryEmit("لیست Smart Route به تشخیص خودکار بازنشانی شد")
-        notifyReconnectIfActive()
     }
 }

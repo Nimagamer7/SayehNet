@@ -3,7 +3,6 @@ package com.example.vpn
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.drawable.Drawable
 import android.os.Build
 import com.example.data.model.AppSettings
 
@@ -77,32 +76,57 @@ object SmartRouteDetector {
     )
 
     private val bankAndPayPackages = setOf(
-        "com.bmi.baam", "ir.bmi.baam", "ir.bmi.android",
-        "com.bpm.mobile", "com.tosan.mbbank.mellat", "com.isc.bankmellat", "com.mellat.hamrah",
-        "com.isc.tejarat", "ir.tejarat.hamrah",
-        "com.isc.saderat", "ir.saderat.hamrah",
-        "com.isc.sepah", "com.isc.maskan", "com.isc.refah", "com.isc.keshavarzi",
-        "com.saman.mobilebank", "ir.saman.mobilebank", "com.saman.blubank", "com.sdb.blubank", "ir.blubank.app",
-        "com.parsian.mobilebank", "ir.parsian.mb",
+        // Neobanks & Digital Banks (verified official IDs)
+        "com.samanpr.blu", "com.samanpr.blujr",
+        "com.dotin.wepod", "com.dotin.zepod",
+        "digital.neobank", "com.aban.bank", "ir.karafarinbank.hibank",
         "com.pasargad.wepod", "ir.pasargad.wepod", "com.pasargad.bankino", "ir.pasargad.bankino",
-        "ir.sep.asanpardakht", "com.asanpardakht.ap", "com.sib.sep",
+        "com.saman.blubank", "com.sdb.blubank", "ir.blubank.app",
+        // Major Mobile Banks
+        "ir.bmi.bam.nativeweb", "com.bmi.baam", "ir.bmi.baam", "ir.bmi.android",
+        "com.pmb.mobile", "com.bpm.mobile", "com.tosan.mbbank.mellat", "com.isc.bankmellat", "com.mellat.hamrah",
+        "ir.tejaratbank.tata.mobile.android.tejarat", "com.isc.tejarat", "ir.tejarat.hamrah",
+        "com.isc.bsinew", "com.isc.saderat", "ir.saderat.hamrah",
+        "com.tosan.dara.sepah", "com.isc.sepah",
+        "com.maskanmobilebank", "com.isc.maskan",
+        "com.refahbank.dpi.android", "com.isc.refah",
+        "com.bki.mobile", "com.isc.keshavarzi",
+        "com.sb.mobile", "com.saman.mobilebank", "ir.saman.mobilebank",
+        "com.parsmobapp", "com.parsian.mobilebank", "ir.parsian.mb",
+        "mob.banking.android.pasargad", "mob.banking.android.resalat",
+        "com.ada.mbank.mehr", "ir.mehrbank",
+        "com.farazpardazan.enbank", "ir.enbank.hamrah",
+        "com.shahr-it.shahrplus", "ir.shahrbank.app",
+        "ir.bankday.dayjet", "ir.bankday.app",
+        "com.gardeshgaribank.mbanking", "ir.gardeshgari.mobile",
         "com.ayandeh.kilid", "com.kilid.abnabat",
-        "ir.qmb.app", "ir.mehrbank", "ir.resalat.mobilebank", "ir.shaparak",
-        "com.digipay.app", "ir.digipay", "com.snapp.pay", "ir.snapppay", "com.tara.app", "ir.tara",
+        "ir.qmb.app", "ir.resalat.mobilebank", "ir.shaparak",
+        "ir.karafarin.mobilebank", "ir.sinabank.app", "ir.postbank.app", "ir.bankmellat.hamrah",
+        // Payments, Cards, BNPL & Insurance
+        "com.sibche.aspardproject.app", "ir.sep.asanpardakht", "com.asanpardakht.ap", "com.sib.sep",
+        "com.mci.hamrahcard", "ir.top.app", "ir.pec.top", "com.pec.top",
+        "ir.shaparak.eva", "ir.sadad.iva", "com.sadad.iva",
+        "com.bpm.sekeh", "ir.sekeh",
+        "ir.digipay.app", "com.digipay.app", "ir.digipay",
+        "com.snap_pay", "com.snapp.pay", "ir.snapppay",
+        "com.tara.app", "ir.tara",
         "com.azki.app", "ir.azki", "com.bimebazar.app", "ir.bimebazar",
-        "com.mofid.easytrader", "ir.mofid.easytrader", "com.agah.app", "ir.agah",
-        "com.nobitex.app", "ir.nobitex.app", "com.wallex.app", "com.ramzinex.app",
-        "com.tabdeal.app", "com.bitpin.app", "ir.ompfinex", "ir.tetherland", "ir.abantether",
-        "ir.pec.top", "com.pec.top", "ir.sadad.iva", "com.sadad.iva", "ir.sekeh",
-        "ir.enbank.hamrah", "ir.karafarin.mobilebank", "ir.shahrbank.app", "ir.sinabank.app",
-        "ir.postbank.app", "ir.bankmellat.hamrah", "ir.bankday.app", "ir.gardeshgari.mobile"
+        // Brokerage, Crypto & Gold
+        "com.emofid.rnmofid", "com.mofid.easytrader", "ir.mofid.easytrader", "com.agah.app", "ir.agah",
+        "market.nobitex", "io.nobitex.android", "com.nobitex.app", "ir.nobitex.app",
+        "ir.wallex.app", "com.wallex.app",
+        "com.ramzinex.app", "ir.ramzinex.app",
+        "ir.tabdeal.app", "com.tabdeal.app",
+        "io.bitpin.app", "com.bitpin.app",
+        "ir.ompfinex", "ir.tetherland", "ir.abantether",
+        "gold.milli.app"
     )
 
     private val taxiAndMapPackages = setOf(
         "cab.snapp.passenger", "cab.snapp.driver", "com.snapp.passenger",
         "com.snapp.box", "com.snapp.food", "com.snapp.doctor", "com.snapp.trip", "com.snapp.express",
         "com.snappmarket.app", "com.zoodfood.android",
-        "taxi.tap30.passenger", "taxi.tap30.driver", "com.tapsi.passenger",
+        "taxi.tap30.passenger", "taxi.tap30.driver", "tax.tap30.passenger", "com.tapsi.passenger",
         "com.alopeyk.app", "org.rajman.neshan.traffic.tehran.navigator", "ir.neshan.traffic",
         "app.balad", "ir.balad", "ir.miare", "ir.maxim", "ir.carpino",
         "ir.alibaba.app", "com.alibaba.ir", "ir.mrbilit", "com.snapptrip.app",
@@ -110,11 +134,11 @@ object SmartRouteDetector {
     )
 
     private val shoppingPackages = setOf(
-        "com.digikala", "com.digikala.jet", "com.digikala.seller",
+        "com.digikala", "com.digikala.firebolt", "com.digikala.jet", "com.digikala.seller",
         "ir.divar", "com.divar",
         "ir.sheypoor.mobile", "com.sheypoor.mobile",
         "ir.torob", "com.torob",
-        "com.basalam.app", "ir.basalam",
+        "ir.basalam.market", "com.basalam.app", "ir.basalam",
         "ir.okala.app", "ir.snappfood", "ir.snappmarket", "ir.snappexpress",
         "ir.banimode", "com.banimode", "com.technolife", "ir.technolife",
         "ir.mobit", "com.khanoumi", "ir.modiseh", "ir.timcheh",
@@ -124,7 +148,7 @@ object SmartRouteDetector {
     private val messengerPackages = setOf(
         "ir.eitaa.messenger", "org.eitaa.messenger",
         "ir.nasim", "ir.soroush.messenger", "ir.igap.messenger",
-        "ir.rubika", "ir.rubika.a", "app.rbmain.a",
+        "ir.rubika", "ir.rubika.a", "app.rbmain.a", "app.rbk.jalase",
         "ir.medu.shad", "ir.shad.app", "ai.bale.messenger"
     )
 
@@ -174,7 +198,11 @@ object SmartRouteDetector {
             pkg in messengerPackages -> "پیام‌رسان"
             pkg in mediaPackages -> "فیلم و رسانه"
             pkg in storeAndTelecomPackages -> "اپراتور و استور"
-            pkg.startsWith("cab.snapp.") || pkg.startsWith("taxi.tap30.") -> "تاکسی و نقشه"
+            pkg.startsWith("com.samanpr.") || pkg.startsWith("com.dotin.") ||
+                pkg.startsWith("com.tosan.") || pkg.startsWith("mob.banking.android.") ||
+                pkg.startsWith("com.farazpardazan.") -> "بانک و پرداخت"
+            pkg.startsWith("cab.snapp.") || pkg.startsWith("taxi.tap30.") ||
+                pkg.startsWith("tax.tap30.") -> "تاکسی و نقشه"
             pkg.startsWith("ir.mci.") || pkg.startsWith("ir.irancell.") || pkg.startsWith("ir.rightel.") ||
                 pkg.startsWith("ir.gov.") || pkg.startsWith("ir.police.") -> "اپراتور و دولت"
             pkg.startsWith("ir.") -> {
@@ -222,22 +250,10 @@ object SmartRouteDetector {
 
     fun getBypassedPackageNames(context: Context, settings: AppSettings): Set<String> {
         if (!settings.smartRouteEnabled) return emptySet()
-        val installed = loadLaunchableApps(context)
-        val result = linkedSetOf<String>()
-        for (app in installed) {
-            val manuallyAdded = app.packageName in settings.smartRouteAddedPackages
-            val manuallyExcluded = app.packageName in settings.smartRouteExcludedPackages
-            val shouldBypass = (app.isAutoDetectedIran && !manuallyExcluded) || manuallyAdded
-            if (shouldBypass && app.packageName != context.packageName) {
-                result.add(app.packageName)
-            }
-        }
-        return result
-    }
-
-    fun loadAppIcon(context: Context, packageName: String): Drawable? {
-        return runCatching {
-            context.packageManager.getApplicationIcon(packageName)
-        }.getOrNull()
+        return loadLaunchableApps(context)
+            .asSequence()
+            .filter { it.isAutoDetectedIran && it.packageName != context.packageName }
+            .map { it.packageName }
+            .toCollection(linkedSetOf())
     }
 }

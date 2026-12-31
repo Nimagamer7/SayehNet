@@ -16,15 +16,13 @@ class AppSettingsRepository(context: Context) {
     private fun load(): AppSettings {
         return AppSettings(
             darkMode = prefs.getBoolean(KEY_DARK_MODE, true),
-            routingMode = RoutingMode.fromKey(prefs.getString(KEY_ROUTING_MODE, RoutingMode.BYPASS_IRAN.key)),
+            routingMode = RoutingMode.GLOBAL,
             dnsServer = prefs.getString(KEY_DNS_SERVER, "1.1.1.1") ?: "1.1.1.1",
             mtu = DEFAULT_MTU,
             muxEnabled = prefs.getBoolean(KEY_MUX_ENABLED, false),
             pingTimeoutMs = prefs.getInt(KEY_PING_TIMEOUT, 3000),
             autoSortByPing = prefs.getBoolean(KEY_AUTO_SORT, true),
-            smartRouteEnabled = prefs.getBoolean(KEY_SMART_ROUTE_ENABLED, true),
-            smartRouteAddedPackages = prefs.getStringSet(KEY_SMART_ROUTE_ADDED, emptySet()).orEmpty().toSet(),
-            smartRouteExcludedPackages = prefs.getStringSet(KEY_SMART_ROUTE_EXCLUDED, emptySet()).orEmpty().toSet()
+            smartRouteEnabled = prefs.getBoolean(KEY_SMART_ROUTE_ENABLED, true)
         )
     }
 
@@ -39,8 +37,6 @@ class AppSettingsRepository(context: Context) {
             .putInt(KEY_PING_TIMEOUT, next.pingTimeoutMs)
             .putBoolean(KEY_AUTO_SORT, next.autoSortByPing)
             .putBoolean(KEY_SMART_ROUTE_ENABLED, next.smartRouteEnabled)
-            .putStringSet(KEY_SMART_ROUTE_ADDED, next.smartRouteAddedPackages.toSet())
-            .putStringSet(KEY_SMART_ROUTE_EXCLUDED, next.smartRouteExcludedPackages.toSet())
             .apply()
         _settings.value = next
     }
@@ -56,7 +52,5 @@ class AppSettingsRepository(context: Context) {
         private const val KEY_PING_TIMEOUT = "ping_timeout"
         private const val KEY_AUTO_SORT = "auto_sort"
         private const val KEY_SMART_ROUTE_ENABLED = "smart_route_enabled"
-        private const val KEY_SMART_ROUTE_ADDED = "smart_route_added"
-        private const val KEY_SMART_ROUTE_EXCLUDED = "smart_route_excluded"
     }
 }

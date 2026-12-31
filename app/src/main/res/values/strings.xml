@@ -110,9 +110,6 @@
     <string name="mtu_label">اندازه MTU تونل</string>
     <string name="smart_route_title">Smart Route (تشخیص خودکار برنامه‌های ایرانی)</string>
     <string name="smart_route_desc">برنامه‌های ایرانی مثل بانک‌ها، اسنپ، دیجی‌کالا و پیام‌رسان‌های داخلی بدون قطع کردن VPN مستقیم باز می‌شوند</string>
-    <string name="smart_route_manage_title">مدیریت برنامه‌های Smart Route</string>
-    <string name="smart_route_manage_action">انتخاب و مدیریت برنامه‌ها</string>
-    <string name="smart_route_search_hint">جستجوی نام برنامه یا پکیج…</string>
     <string name="mux_label">فعال‌سازی Mux در خروجی JSON</string>
     <string name="mux_desc">تجمیع اتصالات برای کاهش تاخیر در درخواست‌های موازی</string>
     <string name="settings_testing">تنظیمات تست پینگ</string>
