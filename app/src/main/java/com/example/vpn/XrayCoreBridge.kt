@@ -155,33 +155,14 @@ object XrayCoreBridge {
 
             ensureCoreEnv(context, libClass)
 
-            val callbackProxy = Proxy.newProxyInstance(
-                callbackClass.classLoader,
-                arrayOf(callbackClass)
-            ) { proxy, method, args ->
-                when (method.name) {
-                    "startup", "shutdown" -> 0L
-                    "onEmitStatus" -> {
-                        if (args != null && args.size >= 2) {
-                            val msg = args[1]?.toString().orEmpty()
-                            if (msg.isNotBlank()) {
-                                recordLog(msg)
-                                onStatus(msg)
-                            }
-                        }
-                        0L
-                    }
-                    "prepare" -> 0L
-                    "protect" -> {
-                        val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
-                        if (fd >= 0) runCatching { protectSocket(fd) }.getOrDefault(false) else true
-                    }
-                    "hashCode" -> System.identityHashCode(proxy)
-                    "equals" -> proxy === args?.firstOrNull()
-                    "toString" -> "SayehCoreCallbackHandler"
-                    else -> null
+            val callbackProxy = createCallbackProxy(
+                callbackClass = callbackClass,
+                protectSocket = protectSocket,
+                onStatus = { msg ->
+                    recordLog(msg)
+                    onStatus(msg)
                 }
-            }
+            )
 
             stopAll()
             clearLogs()
@@ -444,6 +425,106 @@ object XrayCoreBridge {
         }
     }
 
+    @Volatile
+    private var cachedDelayTimeoutArg: Long? = null
+
+    private fun createCallbackProxy(
+        callbackClass: Class<*>,
+        protectSocket: (Int) -> Boolean = { true },
+        onStatus: (String) -> Unit = {}
+    ): Any {
+        return Proxy.newProxyInstance(
+            callbackClass.classLoader,
+            arrayOf(callbackClass)
+        ) { proxy, method, args ->
+            when (method.name) {
+                "startup", "shutdown" -> 0L
+                "onEmitStatus" -> {
+                    if (args != null && args.size >= 2) {
+                        val msg = args[1]?.toString().orEmpty()
+                        if (msg.isNotBlank()) onStatus(msg)
+                    }
+                    0L
+                }
+                "prepare" -> 0L
+                "protect" -> {
+                    val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
+                    if (fd >= 0) runCatching { protectSocket(fd) }.getOrDefault(false) else true
+                }
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.firstOrNull()
+                "toString" -> "SayehCoreCallbackHandler"
+                else -> null
+            }
+        }
+    }
+
+    private fun formatMethodSignature(method: java.lang.reflect.Method): String {
+        val params = method.parameterTypes.joinToString(",") { it.simpleName }
+        return "${method.name}($params)"
+    }
+
+    private fun isIntOrLongType(type: Class<*>): Boolean =
+        type == Long::class.javaPrimitiveType ||
+            type == Long::class.javaObjectType ||
+            type == Int::class.javaPrimitiveType ||
+            type == Int::class.javaObjectType
+
+    private fun isBooleanType(type: Class<*>): Boolean =
+        type == Boolean::class.javaPrimitiveType || type == Boolean::class.javaObjectType
+
+    private fun isCallbackType(type: Class<*>): Boolean =
+        type.isInterface && (
+            type.name.equals("libv2ray.CoreCallbackHandler", ignoreCase = true) ||
+                type.simpleName.contains("Callback", ignoreCase = true)
+            )
+
+    private fun coerceTimeoutArg(targetType: Class<*>, value: Long): Any = when (targetType) {
+        Int::class.javaPrimitiveType, Int::class.javaObjectType -> value.toInt()
+        else -> value
+    }
+
+    private fun isInstantTimeoutError(elapsedMs: Long, errorMsg: String?): Boolean {
+        if (elapsedMs >= 200L || errorMsg.isNullOrBlank()) return false
+        val lower = errorMsg.lowercase()
+        return lower.contains("deadline") || lower.contains("timeout") || lower.contains("timed out")
+    }
+
+    private fun invokeWithTimeoutProbe(
+        step: String,
+        target: Any?,
+        method: java.lang.reflect.Method,
+        timeoutParamType: Class<*>,
+        buildArgs: (Any) -> Array<Any?>
+    ): DelayTestResult {
+        val cached = cachedDelayTimeoutArg
+        val candidates = if (cached != null) listOf(cached) else listOf(0L, 10L, 10_000L)
+        var lastResult = DelayTestResult(-1, "$step failed")
+        for (candidate in candidates) {
+            val startedAt = System.currentTimeMillis()
+            val result = try {
+                val raw = (method.invoke(target, *buildArgs(coerceTimeoutArg(timeoutParamType, candidate))) as? Number)?.toLong() ?: -1L
+                if (raw > 0L) {
+                    DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                } else {
+                    DelayTestResult(-1, "$step returned $raw")
+                }
+            } catch (t: Throwable) {
+                DelayTestResult(-1, describeError(step, t))
+            }
+            val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            if (result.latencyMs > 0 || elapsed >= 200L) {
+                cachedDelayTimeoutArg = candidate
+                return result
+            }
+            lastResult = result
+            if (!isInstantTimeoutError(elapsed, result.error)) {
+                return result
+            }
+        }
+        return lastResult
+    }
+
     /**
      * Measures Real Delay (HTTP RTT through the currently running Xray instance).
      * Returns null only when controller/core/method is unavailable so callers can fall back.
@@ -451,27 +532,59 @@ object XrayCoreBridge {
     fun measureActiveDelay(testUrl: String = DEFAULT_DELAY_TEST_URL): DelayTestResult? {
         val controller = coreController ?: return null
         if (!isXrayAlive()) return null
-        val method = (controller.javaClass.methods + controller.javaClass.declaredMethods).firstOrNull {
-            it.name.equals("measureDelay", ignoreCase = true) && it.parameterCount == 1
-        } ?: return null
-        return try {
-            method.isAccessible = true
-            val raw = (method.invoke(controller, testUrl) as? Number)?.toLong() ?: -1L
-            if (raw > 0L) {
-                DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-            } else {
-                DelayTestResult(-1, "measureDelay returned $raw")
-            }
-        } catch (t: Throwable) {
-            val msg = describeError("measureDelay", t)
-            Log.w(TAG, msg)
-            recordLog("RealDelay active: $msg")
-            DelayTestResult(-1, msg)
+        val candidates = (controller.javaClass.methods + controller.javaClass.declaredMethods)
+            .filter { it.name.equals("measureDelay", ignoreCase = true) }
+            .distinct()
+        val oneArg = candidates.firstOrNull {
+            it.parameterCount == 1 && it.parameterTypes[0] == String::class.java
         }
+        if (oneArg != null) {
+            return try {
+                oneArg.isAccessible = true
+                val raw = (oneArg.invoke(controller, testUrl) as? Number)?.toLong() ?: -1L
+                if (raw > 0L) {
+                    DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                } else {
+                    DelayTestResult(-1, "measureDelay returned $raw")
+                }
+            } catch (t: Throwable) {
+                val msg = describeError("measureDelay", t)
+                Log.w(TAG, msg)
+                recordLog("RealDelay active: $msg")
+                DelayTestResult(-1, msg)
+            }
+        }
+        val twoArgTimeout = candidates.firstOrNull {
+            it.parameterCount == 2 &&
+                it.parameterTypes[0] == String::class.java &&
+                isIntOrLongType(it.parameterTypes[1])
+        }
+        if (twoArgTimeout != null) {
+            twoArgTimeout.isAccessible = true
+            val res = invokeWithTimeoutProbe(
+                step = "measureDelay",
+                target = controller,
+                method = twoArgTimeout,
+                timeoutParamType = twoArgTimeout.parameterTypes[1],
+                buildArgs = { timeoutArg -> arrayOf(testUrl, timeoutArg) }
+            )
+            if (res.latencyMs < 0 && !res.error.isNullOrBlank()) {
+                Log.w(TAG, res.error)
+                recordLog("RealDelay active: ${res.error}")
+            }
+            return res
+        }
+        if (candidates.isNotEmpty()) {
+            val sigs = candidates.joinToString { formatMethodSignature(it) }
+            recordLog("RealDelay active unsupported signature: $sigs")
+        }
+        return null
     }
 
     /**
      * Measures Real Delay for any standalone outbound config via `Libv2ray.measureOutboundDelay`.
+     * Supports both the legacy 2-parameter `(String, String)` overload and newer 3-parameter
+     * overloads exposed by latest `2dust/AndroidLibXrayLite` releases.
      * Runs without holding the XrayCoreBridge monitor so multiple configs can be probed concurrently.
      */
     fun measureOutboundDelay(
@@ -482,36 +595,156 @@ object XrayCoreBridge {
         return try {
             val libClass = Class.forName("libv2ray.Libv2ray")
             ensureCoreEnv(context, libClass)
-            val method = (libClass.methods + libClass.declaredMethods).firstOrNull {
-                it.name.equals("measureOutboundDelay", ignoreCase = true) && it.parameterCount == 2
+            val allMethods = (libClass.methods + libClass.declaredMethods).distinct()
+            val delayMethods = allMethods.filter {
+                it.name.equals("measureOutboundDelay", ignoreCase = true) &&
+                    java.lang.reflect.Modifier.isStatic(it.modifiers)
             }
-            if (method == null) {
-                val available = (libClass.methods + libClass.declaredMethods)
-                    .filter {
-                        it.name.contains("measure", ignoreCase = true) ||
-                            it.name.contains("delay", ignoreCase = true)
-                    }
-                    .map { "${it.name}(${it.parameterCount})" }
-                    .distinct()
-                    .joinToString()
-                val msg = "measureOutboundDelay not found (available: $available)"
-                recordLog("RealDelay: $msg")
-                return DelayTestResult(-1, msg)
+
+            // 1. Legacy 2-parameter overload: (configJson: String, url: String)
+            val twoArg = delayMethods.firstOrNull {
+                it.parameterCount == 2 &&
+                    it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == String::class.java
             }
-            method.isAccessible = true
-            val raw = (method.invoke(null, configJson, testUrl) as? Number)?.toLong() ?: -1L
-            if (raw > 0L) {
-                DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-            } else {
-                val msg = "measureOutboundDelay returned $raw"
-                recordLog("RealDelay: $msg")
-                DelayTestResult(-1, msg)
+            if (twoArg != null) {
+                twoArg.isAccessible = true
+                val raw = (twoArg.invoke(null, configJson, testUrl) as? Number)?.toLong() ?: -1L
+                return if (raw > 0L) {
+                    DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                } else {
+                    val msg = "measureOutboundDelay returned $raw"
+                    recordLog("RealDelay: $msg")
+                    DelayTestResult(-1, msg)
+                }
             }
+
+            // 2. Newer 3-parameter overload: inspect exact parameter types
+            val threeArgMethods = delayMethods.filter { it.parameterCount == 3 }
+
+            // 2a. (configJson: String, url: String, timeout: long/int)
+            val threeArgTimeout = threeArgMethods.firstOrNull {
+                it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == String::class.java &&
+                    isIntOrLongType(it.parameterTypes[2])
+            }
+            if (threeArgTimeout != null) {
+                threeArgTimeout.isAccessible = true
+                val res = invokeWithTimeoutProbe(
+                    step = "measureOutboundDelay",
+                    target = null,
+                    method = threeArgTimeout,
+                    timeoutParamType = threeArgTimeout.parameterTypes[2],
+                    buildArgs = { timeoutArg -> arrayOf(configJson, testUrl, timeoutArg) }
+                )
+                if (res.latencyMs < 0 && !res.error.isNullOrBlank()) {
+                    recordLog("RealDelay: ${res.error}")
+                }
+                return res
+            }
+
+            // 2b. (configJson: String, url: String, flag: boolean)
+            val threeArgBool = threeArgMethods.firstOrNull {
+                it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == String::class.java &&
+                    isBooleanType(it.parameterTypes[2])
+            }
+            if (threeArgBool != null) {
+                threeArgBool.isAccessible = true
+                val raw = (threeArgBool.invoke(null, configJson, testUrl, false) as? Number)?.toLong() ?: -1L
+                return if (raw > 0L) {
+                    DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                } else {
+                    val msg = "measureOutboundDelay returned $raw"
+                    recordLog("RealDelay: $msg")
+                    DelayTestResult(-1, msg)
+                }
+            }
+
+            // 2c. (configJson: String, url: String, tag/option: String)
+            val threeArgString = threeArgMethods.firstOrNull {
+                it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == String::class.java &&
+                    it.parameterTypes[2] == String::class.java
+            }
+            if (threeArgString != null) {
+                threeArgString.isAccessible = true
+                val firstTry = invokeSingleDelay("measureOutboundDelay", threeArgString, arrayOf(configJson, testUrl, ""))
+                if (firstTry.latencyMs > 0) return firstTry
+                val lowerErr = firstTry.error?.lowercase().orEmpty()
+                val shouldTryProxyTag = lowerErr.contains("tag") ||
+                    lowerErr.contains("outbound") ||
+                    lowerErr.contains("not found") ||
+                    lowerErr.contains("empty")
+                if (shouldTryProxyTag) {
+                    val secondTry = invokeSingleDelay("measureOutboundDelay", threeArgString, arrayOf(configJson, testUrl, "proxy"))
+                    if (secondTry.latencyMs > 0) return secondTry
+                    if (!secondTry.error.isNullOrBlank()) recordLog("RealDelay: ${secondTry.error}")
+                    return secondTry
+                }
+                if (!firstTry.error.isNullOrBlank()) recordLog("RealDelay: ${firstTry.error}")
+                return firstTry
+            }
+
+            // 2d. (configJson: String, url: String, callback) or (callback, configJson: String, url: String)
+            val threeArgCallbackLast = threeArgMethods.firstOrNull {
+                it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes[1] == String::class.java &&
+                    isCallbackType(it.parameterTypes[2])
+            }
+            if (threeArgCallbackLast != null) {
+                threeArgCallbackLast.isAccessible = true
+                val cb = createCallbackProxy(threeArgCallbackLast.parameterTypes[2])
+                val res = invokeSingleDelay("measureOutboundDelay", threeArgCallbackLast, arrayOf(configJson, testUrl, cb))
+                if (res.latencyMs < 0 && !res.error.isNullOrBlank()) recordLog("RealDelay: ${res.error}")
+                return res
+            }
+            val threeArgCallbackFirst = threeArgMethods.firstOrNull {
+                isCallbackType(it.parameterTypes[0]) &&
+                    it.parameterTypes[1] == String::class.java &&
+                    it.parameterTypes[2] == String::class.java
+            }
+            if (threeArgCallbackFirst != null) {
+                threeArgCallbackFirst.isAccessible = true
+                val cb = createCallbackProxy(threeArgCallbackFirst.parameterTypes[0])
+                val res = invokeSingleDelay("measureOutboundDelay", threeArgCallbackFirst, arrayOf(cb, configJson, testUrl))
+                if (res.latencyMs < 0 && !res.error.isNullOrBlank()) recordLog("RealDelay: ${res.error}")
+                return res
+            }
+
+            val available = allMethods
+                .filter {
+                    it.name.contains("measure", ignoreCase = true) ||
+                        it.name.contains("delay", ignoreCase = true)
+                }
+                .map { formatMethodSignature(it) }
+                .distinct()
+                .joinToString()
+            val msg = "Unsupported measureOutboundDelay signature: $available"
+            recordLog("RealDelay: $msg")
+            DelayTestResult(-1, msg)
         } catch (t: Throwable) {
             val msg = describeError("measureOutboundDelay", t)
             Log.w(TAG, msg)
             recordLog("RealDelay: $msg")
             DelayTestResult(-1, msg)
+        }
+    }
+
+    private fun invokeSingleDelay(
+        step: String,
+        method: java.lang.reflect.Method,
+        args: Array<Any?>
+    ): DelayTestResult {
+        return try {
+            val raw = (method.invoke(null, *args) as? Number)?.toLong() ?: -1L
+            if (raw > 0L) {
+                DelayTestResult(raw.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            } else {
+                DelayTestResult(-1, "$step returned $raw")
+            }
+        } catch (t: Throwable) {
+            DelayTestResult(-1, describeError(step, t))
         }
     }
 
