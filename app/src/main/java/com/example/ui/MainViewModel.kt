@@ -311,7 +311,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     PingMode.TCP -> {
-                        LatencyTester.tcpPing(config.address, config.port, settings.pingTimeoutMs)
+                        LatencyTester.tcpPing(config.address, config.port)
                     }
                 }
                 repo.updateLatency(config.id, ms)
@@ -359,7 +359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     settings = settings,
                                     isActiveConnectedNode = (activeNodeId == cfg.id)
                                 )
-                                PingMode.TCP -> LatencyTester.tcpPing(cfg.address, cfg.port, settings.pingTimeoutMs)
+                                PingMode.TCP -> LatencyTester.tcpPing(cfg.address, cfg.port)
                             }
                             repo.updateLatency(cfg.id, ms)
                             if (ms >= 0) reachable.incrementAndGet()
@@ -613,7 +613,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (changed) notifyReconnectIfActive()
     }
     fun setPingMode(mode: PingMode) = settingsRepo.update { it.copy(pingMode = mode) }
-    fun setPingTimeoutMs(ms: Int) = settingsRepo.update { it.copy(pingTimeoutMs = ms) }
     fun setAutoSortByPing(enabled: Boolean) = settingsRepo.update { it.copy(autoSortByPing = enabled) }
 
     fun setSmartRouteEnabled(enabled: Boolean) {

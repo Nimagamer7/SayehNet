@@ -22,14 +22,17 @@ class AppSettingsRepository(context: Context) {
             mtu = DEFAULT_MTU,
             muxEnabled = prefs.getBoolean(KEY_MUX_ENABLED, false),
             pingMode = PingMode.fromKey(prefs.getString(KEY_PING_MODE, PingMode.REAL_DELAY.key)),
-            pingTimeoutMs = prefs.getInt(KEY_PING_TIMEOUT, 3000),
+            pingTimeoutMs = DEFAULT_PING_TIMEOUT_MS,
             autoSortByPing = prefs.getBoolean(KEY_AUTO_SORT, true),
             smartRouteEnabled = prefs.getBoolean(KEY_SMART_ROUTE_ENABLED, true)
         )
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_settings.value).copy(mtu = DEFAULT_MTU)
+        val next = transform(_settings.value).copy(
+            mtu = DEFAULT_MTU,
+            pingTimeoutMs = DEFAULT_PING_TIMEOUT_MS
+        )
         prefs.edit()
             .putBoolean(KEY_DARK_MODE, next.darkMode)
             .putString(KEY_ROUTING_MODE, next.routingMode.key)
@@ -37,7 +40,7 @@ class AppSettingsRepository(context: Context) {
             .putInt(KEY_MTU, DEFAULT_MTU)
             .putBoolean(KEY_MUX_ENABLED, next.muxEnabled)
             .putString(KEY_PING_MODE, next.pingMode.key)
-            .putInt(KEY_PING_TIMEOUT, next.pingTimeoutMs)
+            .putInt(KEY_PING_TIMEOUT, DEFAULT_PING_TIMEOUT_MS)
             .putBoolean(KEY_AUTO_SORT, next.autoSortByPing)
             .putBoolean(KEY_SMART_ROUTE_ENABLED, next.smartRouteEnabled)
             .apply()
@@ -46,6 +49,7 @@ class AppSettingsRepository(context: Context) {
 
     companion object {
         const val DEFAULT_MTU = 1500
+        const val DEFAULT_PING_TIMEOUT_MS = 3000
         private const val PREFS_NAME = "sayehnet_settings"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_ROUTING_MODE = "routing_mode"

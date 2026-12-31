@@ -78,7 +78,6 @@ fun SettingsScreen(
     onDnsChange: (String) -> Unit,
     onMuxChange: (Boolean) -> Unit,
     onPingModeChange: (PingMode) -> Unit,
-    onPingTimeoutChange: (Int) -> Unit,
     onAutoSortChange: (Boolean) -> Unit,
     onExportAll: () -> Unit,
     onClearAll: () -> Unit,
@@ -265,26 +264,11 @@ fun SettingsScreen(
                         text = if (settings.pingMode == PingMode.REAL_DELAY) {
                             "بررسی واقعی اتصال از طریق generate_204 با تایم‌اوت خودکار هسته Xray"
                         } else {
-                            "تست سریع اتصال TCP به آدرس و پورت سرور"
+                            "تست سریع اتصال TCP به آدرس و پورت سرور (تایم‌اوت ثابت ۳ ثانیه)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (settings.pingMode == PingMode.TCP) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(2000 to "2s", 3000 to "3s", 5000 to "5s").forEach { (ms, label) ->
-                                FilterChip(
-                                    selected = settings.pingTimeoutMs == ms,
-                                    onClick = { onPingTimeoutChange(ms) },
-                                    label = { Text(label, fontFamily = JetBrainsMonoFamily) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
