@@ -120,8 +120,6 @@ class MainActivity : ComponentActivity() {
 private fun SayehNetRoot(viewModel: MainViewModel) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val isRunningDiagnostic by viewModel.isRunningDiagnostic.collectAsStateWithLifecycle()
-    val diagnosticReport by viewModel.diagnosticReport.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by remember { mutableStateOf(AppTab.CONNECTION) }
@@ -318,9 +316,7 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 onOpenConfigsTab = { currentTab = AppTab.CONFIGS },
                                 onViewJson = { cfg ->
                                     jsonPreviewTarget = cfg.remark to viewModel.buildJsonFor(cfg)
-                                },
-                                isRunningDiagnostic = isRunningDiagnostic,
-                                onRunDiagnostic = { viewModel.runConnectionDiagnostic(context) }
+                                }
                             )
 
                             AppTab.CONFIGS -> ConfigsScreen(
@@ -428,19 +424,6 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
             },
             onShare = { FormatUtils.shareText(context, title, json) },
             onDismiss = { jsonPreviewTarget = null }
-        )
-    }
-
-    diagnosticReport?.let { report ->
-        JsonPreviewDialog(
-            title = "گزارش عیب‌یابی اتصال",
-            json = report,
-            onCopy = {
-                FormatUtils.copyToClipboard(context, "SayehNet Diagnostic", report)
-                viewModel.showToastMessage("گزارش عیب‌یابی کپی شد")
-            },
-            onShare = { FormatUtils.shareText(context, "SayehNet Diagnostic", report) },
-            onDismiss = viewModel::dismissDiagnostic
         )
     }
 }

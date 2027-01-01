@@ -367,40 +367,6 @@ object XrayCoreBridge {
         }.getOrDefault(emptyList())
     }
 
-    /**
-     * Tests real end-to-end internet connectivity directly through Xray's local HTTP proxy
-     * (bypasses TUN since Sayeh Net is in disallowedApplications).
-     */
-    fun testLocalHttpProxy(proxyPort: Int = 10809, timeoutMs: Int = 7000): Pair<Boolean, String> {
-        val startedAt = System.currentTimeMillis()
-        var conn: java.net.HttpURLConnection? = null
-        return try {
-            val proxy = java.net.Proxy(
-                java.net.Proxy.Type.HTTP,
-                java.net.InetSocketAddress("127.0.0.1", proxyPort)
-            )
-            val url = java.net.URL("https://www.gstatic.com/generate_204")
-            conn = (url.openConnection(proxy) as java.net.HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-            }
-            val code = conn.responseCode
-            val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
-            if (code in 200..399) {
-                true to "HTTP $code (${elapsed} ms)"
-            } else {
-                false to "HTTP $code (${elapsed} ms)"
-            }
-        } catch (t: Throwable) {
-            val root = unwrapThrowable(t)
-            false to "${root.javaClass.simpleName}: ${root.message ?: "unknown"}"
-        } finally {
-            runCatching { conn?.disconnect() }
-        }
-    }
-
     const val DEFAULT_DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
 
     data class DelayTestResult(

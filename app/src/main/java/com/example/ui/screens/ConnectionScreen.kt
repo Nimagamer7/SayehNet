@@ -111,8 +111,6 @@ fun ConnectionScreen(
     onImportFile: () -> Unit,
     onOpenConfigsTab: () -> Unit,
     onViewJson: (ProxyConfigEntity) -> Unit,
-    isRunningDiagnostic: Boolean = false,
-    onRunDiagnostic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vpn = uiState.vpnState
@@ -359,19 +357,6 @@ fun ConnectionScreen(
                                     icon = Icons.Rounded.ArrowUpward,
                                     modifier = Modifier.weight(1f)
                                 )
-                            }
-                            FilledTonalButton(
-                                onClick = onRunDiagnostic,
-                                enabled = !isRunningDiagnostic,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("run_diagnostic_button"),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isRunningDiagnostic) "در حال تست اتصال واقعی…" else "تست اتصال واقعی / عیب‌یابی")
                             }
                         }
                     }

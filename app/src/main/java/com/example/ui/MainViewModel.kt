@@ -69,12 +69,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
-    private val _isRunningDiagnostic = MutableStateFlow(false)
-    val isRunningDiagnostic: StateFlow<Boolean> = _isRunningDiagnostic.asStateFlow()
-
-    private val _diagnosticReport = MutableStateFlow<String?>(null)
-    val diagnosticReport: StateFlow<String?> = _diagnosticReport.asStateFlow()
-
     val uiState: StateFlow<MainUiState> = combine(
         repo.configs,
         repo.selectedConfig,
@@ -300,31 +294,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _testingNodeIds.update { it + config.id }
             try {
-                val (ms, errorDetail) = when (mode) {
+                val ms = when (mode) {
                     PingMode.REAL_DELAY -> {
                         val isActive = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId == config.id
-                        val res = LatencyTester.realDelayPing(
+                        LatencyTester.realDelayPing(
                             context = getApplication(),
                             config = config,
                             settings = settings,
                             isActiveConnectedNode = isActive
-                        )
-                        res.latencyMs to res.error
+                        ).latencyMs
                     }
                     PingMode.TCP -> {
-                        LatencyTester.tcpPing(config.address, config.port) to null
+                        LatencyTester.tcpPing(config.address, config.port)
                     }
                 }
                 repo.updateLatency(config.id, ms)
-                val msg = if (ms >= 0) {
-                    if (mode == PingMode.REAL_DELAY) "پینگ واقعی ${config.remark}: ${ms} ms"
+                if (ms >= 0) {
+                    val msg = if (mode == PingMode.REAL_DELAY) "پینگ واقعی ${config.remark}: ${ms} ms"
                     else "پینگ TCP ${config.remark}: ${ms} ms"
-                } else {
-                    val detail = errorDetail?.take(120)?.takeIf { it.isNotBlank() }
-                    if (detail != null) "${config.remark}: خطا — $detail"
-                    else "${config.remark}: تایم‌اوت (${mode.labelFa})"
+                    _snackbarEvents.emit(msg)
                 }
-                _snackbarEvents.emit(msg)
             } finally {
                 _testingNodeIds.update { it - config.id }
             }
@@ -350,7 +339,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val activeNodeId = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId
             val semaphore = Semaphore(if (mode == PingMode.REAL_DELAY) 3 else 8)
             val reachable = AtomicInteger(0)
-            val firstError = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
             try {
                 all.map { cfg ->
@@ -358,16 +346,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         semaphore.withPermit {
                             val ms = when (mode) {
                                 PingMode.REAL_DELAY -> {
-                                    val res = LatencyTester.realDelayPing(
+                                    LatencyTester.realDelayPing(
                                         context = getApplication(),
                                         config = cfg,
                                         settings = settings,
                                         isActiveConnectedNode = (activeNodeId == cfg.id)
-                                    )
-                                    if (res.latencyMs < 0 && !res.error.isNullOrBlank()) {
-                                        firstError.compareAndSet(null, res.error)
-                                    }
-                                    res.latencyMs
+                                    ).latencyMs
                                 }
                                 PingMode.TCP -> LatencyTester.tcpPing(cfg.address, cfg.port)
                             }
@@ -384,11 +368,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (settingsRepo.settings.value.autoSortByPing) {
                 _sortOption.value = SortOption.PING
             }
-            val modeName = if (mode == PingMode.REAL_DELAY) "Real Delay" else "TCP"
-            val sampleErr = firstError.get()?.take(100)
-            if (reachable.get() == 0 && !sampleErr.isNullOrBlank()) {
-                _snackbarEvents.emit("تست $modeName ناموفق (0 از ${all.size}) — $sampleErr")
-            } else {
+            if (reachable.get() > 0) {
+                val modeName = if (mode == PingMode.REAL_DELAY) "Real Delay" else "TCP"
                 _snackbarEvents.emit("تست $modeName تمام شد: ${reachable.get()} از ${all.size} سرور در دسترس")
             }
         }
@@ -534,68 +515,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             FormatUtils.copyToClipboard(context, "SayehNet Configs", bundle)
             _snackbarEvents.emit("مجموعه ${all.size} کانفیگ (Base64) کپی شد")
         }
-    }
-
-    fun runConnectionDiagnostic(context: Context) {
-        if (_isRunningDiagnostic.value) return
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            _isRunningDiagnostic.value = true
-            try {
-                val activeNodeId = (SayehVpnService.state.value as? VpnState.Connected)?.nodeId
-                val cfg = activeNodeId?.let { repo.getConfigById(it) } ?: uiState.value.selectedConfig
-                val settings = settingsRepo.settings.value
-                val xrayAlive = com.example.vpn.XrayCoreBridge.isXrayAlive()
-                val hevAlive = com.example.vpn.XrayCoreBridge.isHevAlive()
-                val hevStats = com.example.vpn.XrayCoreBridge.getHevStats()
-                val uid = android.os.Process.myUid()
-                val uidRx = android.net.TrafficStats.getUidRxBytes(uid)
-                val uidTx = android.net.TrafficStats.getUidTxBytes(uid)
-                val socksOpen = com.example.vpn.XrayCoreBridge.waitForLocalPort("127.0.0.1", 10808, 400L)
-                val httpOpen = com.example.vpn.XrayCoreBridge.waitForLocalPort("127.0.0.1", 10809, 400L)
-                val (httpOk, httpDetail) = if (httpOpen) {
-                    com.example.vpn.XrayCoreBridge.testLocalHttpProxy(10809, 7000)
-                } else {
-                    false to "Local HTTP port 10809 closed"
-                }
-                val hasGeo = com.example.vpn.XrayCoreBridge.hasGeoFiles(context)
-                val xrayVer = com.example.vpn.XrayCoreBridge.getXrayCoreVersion() ?: "unknown"
-                val logs = com.example.vpn.XrayCoreBridge.getRecentLogs()
-                val hevLogs = com.example.vpn.XrayCoreBridge.getHevLogTail(context)
-
-                val report = buildString {
-                    appendLine("=== Sayeh Net Diagnostic ===")
-                    appendLine("Xray: $xrayVer | alive=$xrayAlive")
-                    appendLine("HevTunnel: alive=$hevAlive | stats=${hevStats?.let { "rx=${it.first} tx=${it.second}" } ?: "null"}")
-                    appendLine("LocalPorts: socks10808=$socksOpen | http10809=$httpOpen")
-                    appendLine("ProxyTest (generate_204): ${if (httpOk) "OK" else "FAIL"} — $httpDetail")
-                    appendLine("UID TrafficStats: rx=$uidRx tx=$uidTx")
-                    appendLine("Routing: ${settings.routingMode.key} | hasIranGeo=$hasGeo | MTU=${settings.mtu} | DNS=${settings.dnsServer} | Mux=${settings.muxEnabled}")
-                    appendLine("SmartRoute: enabled=${settings.smartRouteEnabled} | activeBypassed=${SayehVpnService.lastSmartRouteCount}")
-                    if (cfg != null) {
-                        appendLine("Node: proto=${cfg.protocol} net=${cfg.network} sec=${cfg.security} flow=${cfg.flow.ifBlank { "-" }} port=${cfg.port} host=${cfg.host.ifBlank { "-" }} sni=${cfg.sni.ifBlank { "-" }}")
-                    }
-                    if (logs.isNotEmpty()) {
-                        appendLine("--- Xray Status Logs ---")
-                        logs.takeLast(8).forEach { appendLine(it) }
-                    } else {
-                        appendLine("--- Xray Status Logs: (empty) ---")
-                    }
-                    if (hevLogs.isNotEmpty()) {
-                        appendLine("--- HevTunnel Logs ---")
-                        hevLogs.forEach { appendLine(it) }
-                    } else {
-                        appendLine("--- HevTunnel Logs: (empty) ---")
-                    }
-                }.trim()
-                _diagnosticReport.value = report
-            } finally {
-                _isRunningDiagnostic.value = false
-            }
-        }
-    }
-
-    fun dismissDiagnostic() {
-        _diagnosticReport.value = null
     }
 
     fun showToastMessage(msg: String) {
