@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
@@ -99,11 +101,12 @@ fun ConfigsScreen(
     onDeleteConfig: (ProxyConfigEntity) -> Unit,
     onCopyUri: (ProxyConfigEntity) -> Unit,
     onShareConfig: (ProxyConfigEntity) -> Unit,
-    onViewJson: (ProxyConfigEntity) -> Unit,
+    onShowQrCode: (ProxyConfigEntity) -> Unit,
     onPasteImport: () -> Unit,
     onOpenTextImport: () -> Unit,
     onOpenManualAdd: () -> Unit,
     onImportFile: () -> Unit,
+    onScanQrCode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -336,7 +339,7 @@ fun ConfigsScreen(
                             onDelete = { onDeleteConfig(cfg) },
                             onCopyUri = { onCopyUri(cfg) },
                             onShare = { onShareConfig(cfg) },
-                            onViewJson = { onViewJson(cfg) }
+                            onShowQrCode = { onShowQrCode(cfg) }
                         )
                     }
                 }
@@ -388,6 +391,14 @@ fun ConfigsScreen(
                     }
                 )
                 DropdownMenuItem(
+                    text = { Text(stringResource(R.string.import_qr)) },
+                    leadingIcon = { Icon(Icons.Rounded.QrCodeScanner, contentDescription = null) },
+                    onClick = {
+                        fabMenuExpanded = false
+                        onScanQrCode()
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text(stringResource(R.string.import_file)) },
                     leadingIcon = { Icon(Icons.Rounded.FileOpen, contentDescription = null) },
                     onClick = {
@@ -412,7 +423,7 @@ private fun ConfigItemCard(
     onDelete: () -> Unit,
     onCopyUri: () -> Unit,
     onShare: () -> Unit,
-    onViewJson: () -> Unit
+    onShowQrCode: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -531,11 +542,11 @@ private fun ConfigItemCard(
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.view_json)) },
-                            leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
+                            text = { Text(stringResource(R.string.qr_code_button)) },
+                            leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
-                                onViewJson()
+                                onShowQrCode()
                             }
                         )
                         DropdownMenuItem(

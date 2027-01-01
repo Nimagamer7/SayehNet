@@ -37,12 +37,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -109,8 +110,9 @@ fun ConnectionScreen(
     onPasteImport: () -> Unit,
     onOpenTextImport: () -> Unit,
     onImportFile: () -> Unit,
+    onScanQrCode: () -> Unit,
     onOpenConfigsTab: () -> Unit,
-    onViewJson: (ProxyConfigEntity) -> Unit,
+    onShowQrCode: (ProxyConfigEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val vpn = uiState.vpnState
@@ -372,13 +374,14 @@ fun ConnectionScreen(
                         isTesting = uiState.testingNodeIds.contains(selected.id),
                         onPing = { onPingSelected(selected) },
                         onSwitch = onOpenConfigsTab,
-                        onViewJson = { onViewJson(selected) }
+                        onShowQrCode = { onShowQrCode(selected) }
                     )
                 } else {
                     EmptyConnectionCard(
                         onPaste = onPasteImport,
                         onOpenTextImport = onOpenTextImport,
-                        onImportFile = onImportFile
+                        onImportFile = onImportFile,
+                        onScanQrCode = onScanQrCode
                     )
                 }
             }
@@ -388,46 +391,59 @@ fun ConnectionScreen(
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilledTonalButton(
                             onClick = onPasteImport,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(1.15f)
                                 .height(48.dp)
                                 .testTag("quick_paste_button"),
                             shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp)
                         ) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("چسباندن", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("چسباندن", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                        }
+                        FilledTonalButton(
+                            onClick = onScanQrCode,
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(48.dp)
+                                .testTag("quick_qr_import_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.qr_short), maxLines = 1, style = MaterialTheme.typography.labelMedium)
                         }
                         FilledTonalButton(
                             onClick = onImportFile,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(0.95f)
                                 .height(48.dp)
                                 .testTag("quick_file_import_button"),
                             shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp)
                         ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("فایل", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("فایل", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                         }
                         FilledTonalButton(
                             onClick = onOpenTextImport,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(0.95f)
                                 .height(48.dp)
                                 .testTag("quick_manual_add_button"),
                             shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("جدید", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("جدید", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -728,7 +744,7 @@ private fun SelectedConfigCard(
     isTesting: Boolean,
     onPing: () -> Unit,
     onSwitch: () -> Unit,
-    onViewJson: () -> Unit
+    onShowQrCode: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -792,17 +808,17 @@ private fun SelectedConfigCard(
                     Text(stringResource(R.string.ping_test), maxLines = 1, style = MaterialTheme.typography.labelMedium)
                 }
                 OutlinedButton(
-                    onClick = onViewJson,
+                    onClick = onShowQrCode,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("selected_json_button"),
+                        .testTag("selected_qr_button"),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
-                    Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("JSON", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.qr_code_button), maxLines = 1, style = MaterialTheme.typography.labelMedium)
                 }
                 OutlinedButton(
                     onClick = onSwitch,
@@ -826,7 +842,8 @@ private fun SelectedConfigCard(
 private fun EmptyConnectionCard(
     onPaste: () -> Unit,
     onOpenTextImport: () -> Unit,
-    onImportFile: () -> Unit
+    onImportFile: () -> Unit,
+    onScanQrCode: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -899,6 +916,18 @@ private fun EmptyConnectionCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("انتخاب فایل")
                 }
+            }
+            OutlinedButton(
+                onClick = onScanQrCode,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("empty_qr_import_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.import_qr))
             }
         }
     }

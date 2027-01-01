@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,14 +35,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +59,11 @@ import com.example.R
 import com.example.data.db.ProxyConfigEntity
 import com.example.data.model.ProxyProtocol
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
@@ -579,6 +595,147 @@ fun JsonPreviewDialog(
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("بستن")
+                }
+            }
+        }
+    }
+}
+
+private sealed interface QrState {
+    data object Loading : QrState
+    data class Ready(val bitmap: Bitmap) : QrState
+    data object Error : QrState
+}
+
+@Composable
+fun QrCodeDialog(
+    title: String,
+    uri: String,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val qrState by produceState<QrState>(initialValue = QrState.Loading, key1 = uri) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val size = 768
+                val hints = mapOf(
+                    EncodeHintType.CHARACTER_SET to "UTF-8",
+                    EncodeHintType.MARGIN to 2
+                )
+                val matrix = QRCodeWriter().encode(uri, BarcodeFormat.QR_CODE, size, size, hints)
+                val pixels = IntArray(size * size)
+                val black = android.graphics.Color.BLACK
+                val white = android.graphics.Color.WHITE
+                for (y in 0 until size) {
+                    val offset = y * size
+                    for (x in 0 until size) {
+                        pixels[offset + x] = if (matrix.get(x, y)) black else white
+                    }
+                }
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+                QrState.Ready(bmp)
+            }.getOrDefault(QrState.Error)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .testTag("qr_code_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.qr_code_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Scannable QR codes require pure black-on-white contrast even in dark mode.
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White,
+                    modifier = Modifier.size(236.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        when (val state = qrState) {
+                            QrState.Loading -> CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                            is QrState.Ready -> Image(
+                                bitmap = state.bitmap.asImageBitmap(),
+                                contentDescription = stringResource(R.string.qr_code_cd, title),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(212.dp)
+                            )
+                            QrState.Error -> Text(
+                                text = stringResource(R.string.qr_code_error),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.Black,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onCopy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("qr_copy_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.copy_uri), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onShare,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("qr_share_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.share_config), maxLines = 1)
+                    }
+                }
+
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_close_button")
                 ) {
                     Text("بستن")
                 }

@@ -64,7 +64,8 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.AddSubscriptionDialog
 import com.example.ui.components.ConfigEditorDialog
 import com.example.ui.components.ImportTextDialog
-import com.example.ui.components.JsonPreviewDialog
+import com.example.ui.components.QrCodeDialog
+import com.example.ui.components.QrScannerDialog
 import com.example.ui.screens.ConfigsScreen
 import com.example.ui.screens.ConnectionScreen
 import com.example.ui.screens.SettingsScreen
@@ -127,7 +128,8 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
     var showAddSubDialog by remember { mutableStateOf(false) }
     var editorTarget by remember { mutableStateOf<ProxyConfigEntity?>(null) }
     var showEditorDialog by remember { mutableStateOf(false) }
-    var jsonPreviewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var qrPreviewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showQrScannerDialog by remember { mutableStateOf(false) }
     var pendingConnectConfigId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
@@ -313,9 +315,11 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 onImportFile = {
                                     filePickerLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
                                 },
+                                onScanQrCode = { showQrScannerDialog = true },
                                 onOpenConfigsTab = { currentTab = AppTab.CONFIGS },
-                                onViewJson = { cfg ->
-                                    jsonPreviewTarget = cfg.remark to viewModel.buildJsonFor(cfg)
+                                onShowQrCode = { cfg ->
+                                    val uri = cfg.rawUri.ifBlank { ConfigParser.exportToUri(cfg) }
+                                    qrPreviewTarget = cfg.remark to uri
                                 }
                             )
 
@@ -346,8 +350,9 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                     val uri = cfg.rawUri.ifBlank { ConfigParser.exportToUri(cfg) }
                                     FormatUtils.shareText(context, cfg.remark, uri)
                                 },
-                                onViewJson = { cfg ->
-                                    jsonPreviewTarget = cfg.remark to viewModel.buildJsonFor(cfg)
+                                onShowQrCode = { cfg ->
+                                    val uri = cfg.rawUri.ifBlank { ConfigParser.exportToUri(cfg) }
+                                    qrPreviewTarget = cfg.remark to uri
                                 },
                                 onPasteImport = { viewModel.importFromClipboard(context) },
                                 onOpenTextImport = { showImportDialog = true },
@@ -357,7 +362,8 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
                                 },
                                 onImportFile = {
                                     filePickerLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
-                                }
+                                },
+                                onScanQrCode = { showQrScannerDialog = true }
                             )
 
                             AppTab.SUBSCRIPTIONS -> SubscriptionsScreen(
@@ -414,16 +420,26 @@ private fun SayehNetRoot(viewModel: MainViewModel) {
         )
     }
 
-    jsonPreviewTarget?.let { (title, json) ->
-        JsonPreviewDialog(
-            title = "${stringResource(R.string.json_preview_title)} — $title",
-            json = json,
+    qrPreviewTarget?.let { (title, uri) ->
+        QrCodeDialog(
+            title = title,
+            uri = uri,
             onCopy = {
-                FormatUtils.copyToClipboard(context, title, json)
-                viewModel.showToastMessage("خروجی Xray JSON کپی شد")
+                FormatUtils.copyToClipboard(context, title, uri)
+                viewModel.showToastMessage("لینک کانفیگ کپی شد")
             },
-            onShare = { FormatUtils.shareText(context, title, json) },
-            onDismiss = { jsonPreviewTarget = null }
+            onShare = { FormatUtils.shareText(context, title, uri) },
+            onDismiss = { qrPreviewTarget = null }
+        )
+    }
+
+    if (showQrScannerDialog) {
+        QrScannerDialog(
+            onQrDecoded = { decoded -> viewModel.importRawText(decoded) },
+            onNoQrFound = {
+                viewModel.showToastMessage(context.getString(R.string.qr_not_found_in_image))
+            },
+            onDismiss = { showQrScannerDialog = false }
         )
     }
 }
